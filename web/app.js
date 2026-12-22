@@ -34,7 +34,7 @@ function applyTheme(){
 }
 
 function fmt(v){if(!isFinite(v))return'undefined';if(Math.abs(v)<1e-12)v=0;return String(parseFloat(v.toPrecision(10)))}
-function fit(){const d=DPR=Math.min(devicePixelRatio||1,3);SW=innerWidth;SH=innerHeight;cv.width=SW*d;cv.height=SH*d;lines.forEach(layout);kick()}
+function fit(){const d=DPR=Math.min(devicePixelRatio||1,3);SW=innerWidth;SH=innerHeight;cv.width=SW*d;cv.height=SH*d;wet.width=SW*d;wet.height=SH*d;wetBox=null;lines.forEach(layout);drawWet();kick()}
 /* Ink is drawn through a light 1-2-1 average of the pen points (ends kept), which irons out sensor jitter without changing what the recogniser sees. */
 function softPath(s){if(s.length<4)return s;const o=[s[0]];for(let i=1;i<s.length-1;i++)o.push([(s[i-1][0]+2*s[i][0]+s[i+1][0])/4,(s[i-1][1]+2*s[i][1]+s[i+1][1])/4]);o.push(s[s.length-1]);return o}
 function strokePath(s){s=softPath(s);ctx.beginPath();ctx.moveTo(...s[0]);ctx.lineTo(...mid(s[0],s[1]));for(let i=1;i<s.length-1;i++)ctx.quadraticCurveTo(...s[i],...mid(s[i],s[i+1]));ctx.lineTo(...s[s.length-1]);ctx.stroke()}
@@ -63,7 +63,7 @@ function render(now){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv
  if(!started&&!lines.length&&!cur){ctx.globalAlpha=.25;ctx.fillStyle=palette.ink;ctx.font='54px '+FONT;ctx.textAlign='center';ctx.fillText(T('writeHint'),SW/2,SH/2);ctx.textAlign='left';ctx.globalAlpha=1}
  ctx.setTransform(DPR*V.k,0,0,DPR*V.k,DPR*V.x,DPR*V.y);drawGrid();
  for(const L of lines){L.syms.forEach(drawG);L.ans.forEach(drawG);L.ink.forEach(s=>drawInk(s,s.fa===undefined?1:s.fa))}
- fx.forEach(drawG);ghosts.forEach(g=>drawInk(g.pts,1-(now-g.t0)/420));hold.forEach(s=>drawInk(s,1));if(cur)drawInk(cur.raw&&cur.length>1?cur.concat([cur.raw]):cur,1);
+ fx.forEach(drawG);ghosts.forEach(g=>drawInk(g.pts,1-(now-g.t0)/420));hold.forEach(s=>drawInk(s,1));if(cur&&!fast)drawInk(cur.raw&&cur.length>1?cur.concat([cur.raw]):cur,1);
  ctx.setTransform(DPR,0,0,DPR,0,0);
  if(drag){ctx.font='44px '+FONT;const w=ctx.measureText(drag.text).width+30,x=drag.x-w/2,y=drag.y-86;ctx.save();ctx.shadowColor=palette.dragShadow;ctx.shadowBlur=16;ctx.shadowOffsetY=4;ctx.fillStyle=palette.dragBackground;ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,60,16):ctx.rect(x,y,w,60);ctx.fill();ctx.restore();ctx.strokeStyle=palette.accent;ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,60,16):ctx.rect(x,y,w,60);ctx.stroke();ctx.fillStyle=palette.accent;ctx.textBaseline='middle';ctx.fillText(drag.text,x+15,y+32);ctx.textBaseline='alphabetic'}}
 function stepG(g,dt,now){if(now<g.delay)return true;const k=1-Math.exp(-dt*7),k2=1-Math.exp(-dt*8);g.x+=(g.tx-g.x)*k;g.y+=(g.ty-g.y)*k;g.sz+=(g.tsz-g.sz)*k;g.a+=(g.ta-g.a)*k2;if(g.ot>0)g.ot=Math.max(0,g.ot-dt*4);
@@ -76,7 +76,7 @@ function step(dt,now){let act=false;const tick=g=>{if(stepG(g,dt,now))act=true};
  if(viewTo){if(ptrs.size||gest||viewTo.k!==V.k)viewTo=null;else{const f=1-Math.exp(-dt*7);setView(V.x+(viewTo.x-V.x)*f,V.y+(viewTo.y-V.y)*f,V.k);if(Math.abs(viewTo.x-V.x)<.5){setView(viewTo.x,viewTo.y,V.k);viewTo=null}else act=true}}
  fx.forEach(tick);if(fx.length)fx=fx.filter(g=>g.a>.02);if(ghosts.length)ghosts=ghosts.filter(g=>now-g.t0<420);return act||ghosts.length>0}
 function kick(){if(!raf){tPrev=performance.now();raf=requestAnimationFrame(frame)}}
-function frame(now){raf=0;const dt=Math.min(.05,(now-tPrev)/1000);tPrev=now;const act=step(dt,now);render(now);if(act||cur)kick()}
+function frame(now){raf=0;const dt=Math.min(.05,(now-tPrev)/1000);tPrev=now;const act=step(dt,now);render(now);if(act||(cur&&!fast))kick()}
 const adv=(c,F)=>{if(c=='√')return F*.62;if(c=='‾')return 0;ctx.font=F+'px '+FONT;return ctx.measureText(disp(c)).width};
 function coverN(A,k){const g=A[k];if(g.cover>0)return Math.min(g.cover,A.length-k-1);let j=k+1,n=0;if(j>=A.length)return 0;
  if(ch(A[j])=='('){let d=0;for(;j<A.length;j++){const q=ch(A[j]);if(q=='(')d++;if(q==')'){d--;if(d==0){j++;break}}}return j-k-1}
@@ -593,23 +593,45 @@ function learnLater(g){clearTimeout(g.lt);g.lt=setTimeout(()=>{if(g.fv&&g.c[g.i]
 function tapCycle(p){for(const L of lines)for(const g of L.syms){const b=gbox(g);if(g.c.length>1&&p[0]>b.x0-8&&p[0]<b.x1+8&&p[1]>b.y0-8&&p[1]<b.y1+8){if(g.ti!==undefined){const R=L.kidOf||L,cur=R.toks[g.ti],list=[cur].concat(g.c.map(c=>c.tok).filter(t=>t!==cur)),next=list[1];if(next===undefined)return false;const nt=R.toks.slice();nt[g.ti]=next;const alts=R.alts&&R.alts.map(a=>a.slice());if(alts&&alts[g.ti])alts[g.ti]=[{t:cur,p:.5}].concat(alts[g.ti].filter(a=>a.t!==next));applyReading(R,nt,alts);kick();return true}g.old=ch(g);g.ot=1;g.i=(g.i+1)%g.c.length;g.locked=true;layout(L);updateAns(L);if(g.fv)learnLater(g);kick();return true}}return false}
 const pt=e=>toW(e.clientX,e.clientY),spt=e=>[e.clientX,e.clientY];
 function gestureStart(){const [a,b]=[...ptrs.values()];clearTimeout(lp);clearTimeout(rt);
- if(cur){cur=null;down=null}                                            /* a second finger means pan/zoom: drop the half-drawn stroke */
+ if(cur){cur=null;down=null;endWet()}                                            /* a second finger means pan/zoom: drop the half-drawn stroke */
  const c=[(a[0]+b[0])/2,(a[1]+b[1])/2];gest={d0:Math.max(20,Math.hypot(a[0]-b[0],a[1]-b[1])),k0:V.k,w:toW(c[0],c[1])};kick()}
 function gestureMove(){const [a,b]=[...ptrs.values()],c=[(a[0]+b[0])/2,(a[1]+b[1])/2],k=Math.min(ZMAX,Math.max(ZMIN,gest.k0*Math.hypot(a[0]-b[0],a[1]-b[1])/gest.d0));
  setView(c[0]-gest.w[0]*k,c[1]-gest.w[1]*k,k)}
 function ptrEnd(e){ptrs.delete(e.pointerId);if(gest&&ptrs.size<2){if(!ptrs.size){gest=null;if(lines.some(L=>L.ink.length))rt=setTimeout(recognize,650)}else gest.dead=true}}
+/* Fast ink: the stroke being written has a layer of its own, drawn as soon as a sample arrives (no wait for the next
+ * frame, no redraw of the rest of the board), with a short predicted tip. `fast` is true while such a stroke is down.
+ * Samples are in board coordinates, the prediction works in screen pixels. */
+const wet=$('wet'),wctx=wet.getContext('2d'),tip=FastInk.tracker();
+let fast=false,rawSeen=false,wetBox=null,wetIdle=null;
+function clearWet(){if(!wetBox)return;wctx.setTransform(1,0,0,1,0,0);wctx.clearRect(...wetBox);wetBox=null}
+function drawWet(){clearTimeout(wetIdle);clearWet();if(!fast||!cur)return;
+ const p=cur.length>1?tip.predict(performance.now()):null,ahead=p?toW(p[0],p[1]):null,s=cur.raw&&cur.length>1?cur.concat([cur.raw],ahead?[ahead]:[]):cur;
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of s){x0=Math.min(x0,q[0]);y0=Math.min(y0,q[1]);x1=Math.max(x1,q[0]);y1=Math.max(y1,q[1])}
+ const k=DPR*V.k,m=6*k;wetBox=[Math.floor(x0*k+DPR*V.x-m),Math.floor(y0*k+DPR*V.y-m),Math.ceil((x1-x0)*k+2*m)+1,Math.ceil((y1-y0)*k+2*m)+1];
+ wctx.setTransform(k,0,0,k,DPR*V.x,DPR*V.y);const keep=ctx;ctx=wctx;drawInk(s,1);ctx=keep;
+ if(p)wetIdle=setTimeout(drawWet,FastInk.STALE+5)}   // the pen stopped: take the predicted tip back
+/** The stroke is over: the board is drawn with it and the layer is emptied in the same frame. */
+function endWet(){if(!fast)return;fast=false;clearTimeout(wetIdle);render(performance.now());clearWet();kick()}
+/** Adds the samples of one pointer event to the stroke being written. */
+function extend(e){const all=e.getCoalescedEvents?e.getCoalescedEvents():[],es=all.length?all:[e];
+ for(const ev of es){const q=pt(ev),l=cur[cur.length-1];if(fast)tip.add(ev.clientX,ev.clientY,ev.timeStamp);const d=Math.hypot(q[0]-l[0],q[1]-l[1])*V.k;if(d<1.5)continue;down.len+=d;cur.raw=q;cur.push([l[0]*.35+q[0]*.65,l[1]*.35+q[1]*.65])}
+ if(down.len>=8)clearTimeout(lp)}
 cv.onpointerdown=e=>{try{cv.setPointerCapture(e.pointerId)}catch(_){}ptrs.set(e.pointerId,spt(e));
  if(ptrs.size===2&&e.pointerType!=='mouse'){gestureStart();return}if(ptrs.size>2||gest)return;
  if(!e.isPrimary)return;clearTimeout(rt);started=true;cur=[pt(e)];down={t:performance.now(),p:pt(e),s:spt(e),len:0};clearTimeout(lp);
- lp=setTimeout(()=>{if(cur&&down.len<8){const d=hitDrag(down.p);if(d){cur=null;beginDrag(d,down.s)}}},450);kick()};
+ fast=SET.fastink==='on';rawSeen=false;tip.reset();tip.add(e.clientX,e.clientY,e.timeStamp);drawWet();
+ lp=setTimeout(()=>{if(cur&&down.len<8){const d=hitDrag(down.p);if(d){cur=null;endWet();beginDrag(d,down.s)}}},450);kick()};
+/* Where the browser offers it, raw updates bring the samples sooner than pointermove (which waits for the next frame). */
+cv.onpointerrawupdate=e=>{if(!fast||!cur||gest||drag||!e.isPrimary)return;rawSeen=true;extend(e);drawWet()};
 cv.onpointermove=e=>{if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,spt(e));if(gest){if(ptrs.size>=2&&!gest.dead)gestureMove();return}
- if(!e.isPrimary)return;if(drag){dragMove(spt(e));return}if(!cur)return;const es=e.getCoalescedEvents&&e.getCoalescedEvents().length?e.getCoalescedEvents():[e];
- for(const ev of es){const q=pt(ev),l=cur[cur.length-1];const d=Math.hypot(q[0]-l[0],q[1]-l[1])*V.k;if(d<1.5)continue;down.len+=d;cur.raw=q;cur.push([l[0]*.35+q[0]*.65,l[1]*.35+q[1]*.65])}if(down.len>=8)clearTimeout(lp)};
+ if(!e.isPrimary)return;if(drag){dragMove(spt(e));return}if(!cur)return;
+ if(fast){if(!rawSeen){extend(e);drawWet()}return}
+ extend(e)};
 cv.onpointerup=cv.onpointercancel=e=>{const wasGest=!!gest;ptrEnd(e);if(wasGest||e&&e.isPrimary===false)return;clearTimeout(lp);if(drag){dragEnd();return}let s=cur;cur=null;if(!s)return;if(s.raw&&s.length>1)s.push(s.raw);s.t0=down.t;s.t1=performance.now();
- if(down.len<8&&performance.now()-down.t<350&&tapCycle(down.p)){return}
- if(strike(s)&&scribble(s)){rt=setTimeout(recognize,650);kick();return}
+ if(down.len<8&&performance.now()-down.t<350&&tapCycle(down.p)){endWet();return}
+ if(strike(s)&&scribble(s)){rt=setTimeout(recognize,650);endWet();kick();return}
  const v=isScribble(s);if(v==='maybe')settleMaybe(s);else if(v)scribble(s);else{const r=seqOn()?null:radical(s);attach(r||s)}
- rt=setTimeout(recognize,650);kick()};
+ rt=setTimeout(recognize,650);endWet();kick()};
 /* The zoom pill brings you back to what you wrote: all of it centred, at 100% when it fits (otherwise the zoom that fits it). */
 function homeView(){const bs=allBoxes();if(!bs.length){setView(0,0,1);return}
  const x0=Math.min(...bs.map(b=>b.x0)),x1=Math.max(...bs.map(b=>b.x1)),y0=Math.min(...bs.map(b=>b.y0)),y1=Math.max(...bs.map(b=>b.y1)),m=40;
@@ -694,7 +716,7 @@ function fitRings(){document.querySelectorAll('#panel .opt').forEach((b,n)=>{con
  p.setAttribute('d',`M${X(.1)} ${Y(.66)}C${X(.01+j)} ${Y(.22)} ${X(.3)} ${Y(.02)} ${X(.55)} ${Y(.07)}C${X(.86)} ${Y(.11)} ${X(1.01)} ${Y(.34)} ${X(.94)} ${Y(.66)}C${X(.88)} ${Y(.95)} ${X(.5)} ${Y(1.01-j)} ${X(.3)} ${Y(.93)}C${X(.09)} ${Y(.85)} ${X(-.01)} ${Y(.58)} ${X(.1)} ${Y(.28)}`)})}
 function menuBody(){
  if(TAB=='math')return row('results','fmt',[['frac','exact'],['dec','decimal'],...(SET.fmt=='mixed'?[['mixed','mixed']]:[])])+`<p class="hint">${T('resultsHint')}</p>`+row('angles','angle',[['rad','radians'],['deg','degrees']])+row('numbers','domain',[['real','real'],['complex','complex']])+row('calculate','mode',[['instant','instant'],['demand','onDemand']])+`<p class="hint">${T('calculateHint')}</p>`;
- if(TAB=='app')return row('language','lang',[['en','English'],['fr','Français']],LANG)+row('theme','theme',[['dark','dark'],['light','light']])+(SET.recogniser=='classic'?row('recogniser','recogniser',[['seq','sequence'],['classic','classic']]):'')+(hasUpdater()?row('updates','updates',[['auto','auto'],['off','off']])+`<div class="tools">${updTools()}</div><p class="hint">${updHint()}</p>`:'')+`<p class="hint">${T('credits')}</p>`;
+ if(TAB=='app')return row('language','lang',[['en','English'],['fr','Français']],LANG)+row('theme','theme',[['dark','dark'],['light','light']])+row('fastInk','fastink',[['on','on'],['off','off']])+`<p class="hint">${T('fastInkHint')}</p>`+(SET.recogniser=='classic'?row('recogniser','recogniser',[['seq','sequence'],['classic','classic']]):'')+(hasUpdater()?row('updates','updates',[['auto','auto'],['off','off']])+`<div class="tools">${updTools()}</div><p class="hint">${updHint()}</p>`:'')+`<p class="hint">${T('credits')}</p>`;
  return `<div class="tools">${tool('hist','hist',T('history'))}${tool('copy','copy',T('copyResult'))}${tool('img','share',T('shareImage'))}${tool('addmem','mem',T('toMemory'))}${tool('clrmem','trash',T('emptyMemory'))}${tool('clear','eraser',T('clearCanvas'),'danger')}</div><p class="hint">${T('dragHint')}</p>`}
 function openSheet(page){const p=$('panel'),s=$('sheet'),first=s.style.display!='block';s.style.display='block';
  if(page=='hist'){p.innerHTML=`<div class="head"><button class="iconbtn" data-a="back" aria-label="${T('back')}">${ico('back')}</button><h2>${T('history')}</h2><button class="done" data-a="hexp">${T('export')}</button></div>`+
@@ -704,7 +726,7 @@ function openSheet(page){const p=$('panel'),s=$('sheet'),first=s.style.display!=
 const cleanAns=L=>L&&L.at?L.at.replace(/^=/,''):'';
 $('panel').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.tab){TAB=d.tab;openSheet('main');return}
- if(d.k){SET[d.k]=d.v;saveSet();b.parentNode.querySelectorAll('.opt').forEach(o=>o.classList.toggle('on',o===b));if(d.k==='lang'){LANG=I18n.resolve(d.v,navigator.language);applyLang();refreshAll();openSheet('main');return}if(d.k==='theme')applyTheme();else if(d.k!=='updates'){if(d.k==='recogniser')seqBoot();refreshAll()}else if(SET.updates==='auto')checkUpdates(false);return}
+ if(d.k){SET[d.k]=d.v;saveSet();b.parentNode.querySelectorAll('.opt').forEach(o=>o.classList.toggle('on',o===b));if(d.k==='fastink')return;if(d.k==='lang'){LANG=I18n.resolve(d.v,navigator.language);applyLang();refreshAll();openSheet('main');return}if(d.k==='theme')applyTheme();else if(d.k!=='updates'){if(d.k==='recogniser')seqBoot();refreshAll()}else if(SET.updates==='auto')checkUpdates(false);return}
  const i=+d.i;switch(d.a){case'done':closeSheet();break;case'hist':openSheet('hist');break;case'back':openSheet('main');break;
   case'copy':{const t=cleanAns(lastL&&lines.includes(lastL)?lastL:lines.find(L=>L.at));t?copyText(t):toast(T('noResult'));closeSheet();break}
   case'img':{const u=exportPNG();if(!u)toast(T('nothingToShare'));else if(window.Android&&Android.shareImage)Android.shareImage(u.split(',')[1]);else window.open(u);closeSheet();break}
