@@ -61,3 +61,11 @@ test('plainNumber refuses exponent notation and non-finite values', () => {
   assert.equal(Store.plainNumber(Infinity), null);
   assert.equal(Store.plainNumber(1e-13), '0');
 });
+
+test('history keeps the reading and both exponent levels', () => {
+  const entry = {id: '1', ts: 1, ans: '=512', text: '2^(3^(2))', rt: '2 ^ { 3 ^ { 2 } } =', syms: [{c: '2'}, {c: '3', sup: 1}, {c: '2', sup: 2}]};
+  const [kept] = Store.cleanHistory([entry]);
+  assert.deepEqual(kept.syms.map(s => s.sup), [0, 1, 2]);
+  assert.equal(kept.rt, entry.rt);
+  for (const rt of [5, '', 'a  b', 'x'.repeat(13), 'x '.repeat(200) + 'x']) assert.equal(Store.cleanHistory([{...entry, rt}])[0].rt, undefined);
+});

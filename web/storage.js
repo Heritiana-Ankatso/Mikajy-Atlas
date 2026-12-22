@@ -6,6 +6,7 @@ const Store = (() => {
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   const str = (v, max) => typeof v === 'string' && v.length <= max;
   const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
+  const READING = /^[!-~]{1,12}(?: [!-~]{1,12}){0,199}$/;
 
   function loadArray(storage, key) {
     try {
@@ -81,13 +82,15 @@ const Store = (() => {
         if (!isObject(s) || !str(s.c, 2) || !s.c) { syms.length = 0; break; }
         const fid = typeof s.fid === 'string' && s.fid.length <= 16 ? s.fid : isNum(s.fid) ? String(s.fid) : '';
         syms.push({
-          c: s.c, sup: s.sup ? 1 : 0, fp: typeof s.fp === 'string' && /^(n|d|bar|head|r\d{1,2}c\d{1,2})$/.test(s.fp) ? s.fp : '', fid,
+          c: s.c, sup: s.sup === 2 ? 2 : s.sup ? 1 : 0, fp: typeof s.fp === 'string' && /^(n|d|bar|head|r\d{1,2}c\d{1,2})$/.test(s.fp) ? s.fp : '', fid,
           cover: Number.isInteger(s.cover) && s.cover >= 0 && s.cover <= 200 ? s.cover : 0,
           pfid: typeof s.pfid === 'string' && s.pfid.length <= 16 ? s.pfid : isNum(s.pfid) ? String(s.pfid) : '', pfp: typeof s.pfp === 'string' && /^(n|d|r\d{1,2}c\d{1,2})$/.test(s.pfp) ? s.pfp : '', br: ['[', '(', '|'].includes(s.br) ? s.br : ''
         });
       }
       if (!syms.length) continue;
-      out.push({id: h.id, ts: h.ts, syms, F: isNum(h.F) ? Math.min(400, Math.max(20, h.F)) : 70, ans: h.ans, text: h.text});
+      const entry = {id: h.id, ts: h.ts, syms, F: isNum(h.F) ? Math.min(400, Math.max(20, h.F)) : 70, ans: h.ans, text: h.text};
+      if (str(h.rt, 1200) && READING.test(h.rt)) entry.rt = h.rt;   // the recogniser's tokens, space-separated
+      out.push(entry);
       if (out.length >= max) break;
     }
     return out;
