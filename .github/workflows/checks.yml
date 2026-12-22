@@ -34,6 +34,8 @@ jobs:
         run: python3 tests/browser_strokes.py
       - name: Update UI test (mocked Android bridge)
         run: python3 tests/browser_updates.py
+      - name: Fast ink (own layer while writing, same stored ink, setting; prints draw cost)
+        run: python3 tests/browser_fastink.py
       - name: Browser test (unlimited board, pan and zoom)
         run: python3 tests/browser_canvas.py
       - name: Sequence recogniser end to end (worker model, late strokes re-read the line)

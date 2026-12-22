@@ -5,6 +5,11 @@ and versions follow `MAJOR.MINOR` (the Android `versionName`).
 
 ## [Unreleased]
 
+### Added
+- **Fast ink**, on by default (menu → App): the line you are writing has a layer of its own and is drawn as soon as the pen
+  moves, with a short predicted tip, instead of waiting for the next redraw of the whole board. The Android app also asks
+  for the pen's movements as they happen. Predicted points are never stored or read. `web/fastink.js`, `web/app.js`.
+
 ## [6.8] - 2026-11-17
 
 Updates 6.4–6.7 in place from the app. `versionCode` 24.
