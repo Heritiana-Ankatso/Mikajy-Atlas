@@ -56,6 +56,7 @@ supported percentage-increase convention (55). Ambiguous expressions such as `2/
 parentheses. A `×`-shaped handwritten glyph may denote the unknown `x` when it appears in
 variable position (including as the start of an exponent); check recognition before trusting a result.
 `sin 2x` is read as `sin(2x)`; a second function name always ends the argument (`sin x cos x`).
+A power on a bare argument belongs to it (`sin x²` is `sin(x²)`, `log 10³` is `3`); write `(sin x)²` or `sin² x` to raise the function.
 
 ## Mathematical scope (correctness-first)
 
