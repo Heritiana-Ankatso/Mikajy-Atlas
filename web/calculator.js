@@ -166,6 +166,16 @@ const Calculator = (() => {
     if (settings.mode === 'demand' && !explicit) return null;
     try {
       if (relIdx >= 0) return relation(tokens, relIdx, {...settings, domain: 'real'}, W);   // an order exists on the reals only, whatever the numbers setting
+      // "x² - 5x + 6 =" asks for another way of writing it, not for a number
+      const bare = tokens[tokens.length - 1] === '=' ? tokens.slice(0, -1) : tokens;
+      if ((trailingEquals || bare !== tokens) && settings.domain !== 'complex' && bare.includes('x') && !bare.includes('=')) {
+        const other = Calc.rewrite(bare, settings);
+        if (other) {
+          const excluded = other.excluded.flatMap((q, i) => [textPiece(i ? ', x≠' : ',  x≠'), ...numberPieces({value: Number(q.n) / Number(q.d), rational: q}, 'frac')]);
+          return asResponse([...typeset(other.text), ...excluded], undefined);
+        }
+        if (bare !== tokens) return null;                                    // nothing new to say: stay silent
+      }
       if (eqIndex >= 0) {
         if (tokens.indexOf('=', eqIndex + 1) >= 0) return null;
         const left = tokens.slice(0, eqIndex), right = tokens.slice(eqIndex + 1);

@@ -5,12 +5,22 @@ and versions follow `MAJOR.MINOR` (the Android `versionName`).
 
 ## [Unreleased]
 
+### Added
+- Write an expression with `x` and then `=` to get it factorised, expanded or simplified: `x²−5x+6=` gives `(x−3)(x−2)`,
+  `(x²−4)/(x−2)=` gives `x+2, x≠2`. The answer is shown only when it has the same value and the same domain.
+- Calculus engine (no handwriting input yet): improper integrals (infinite bounds, endpoint singularities), infinite
+  limits, one-sided limits.
+
+### Changed
+- The bundled Nerdamer CAS is now 2.1.0. Cubics with three real roots are written exactly (`x³−3x+1=0`).
+
 ### Fixed
 - `log 10³`, `ln x²` and `sin x²` are read as the function of the power (`log 10³` is `3`, not `1`). Brackets keep the
   other meaning: `(sin x)²`, `sin² x`.
 - History: a calculation reopened from history answers as it did when written. `mod`, `|x|`, `ln e²` and matrices came
   back with no answer, and after a restart `2^(3²)` came back as `2³²`. Entries saved by 6.8 or older keep only their
   glyphs, so the first two faults remain for those.
+- Calculus engine: `(1−cos x)/x²` and similar limits at 0 were called undefined; `∫√(1−x²)` over `[−1, 1]` was refused.
 
 ## [6.8] - 2026-11-17
 
