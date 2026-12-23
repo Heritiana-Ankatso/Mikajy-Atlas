@@ -88,3 +88,16 @@ test('hostile input stays bounded', () => {
   assert.throws(() => v('not-an-array'), MathCore.MathError);
   fails(() => v(['9', '!', '!', '!', '!']), 'undefined'); // 9!!!! overflows the factorial domain
 });
+
+test('a power on a bare argument belongs to the argument; brackets raise the function', () => {
+  const v = tokens => MathCore.evaluate(tokens).value;
+  assert.equal(v(['log', '10', '^', '(', '3', ')']), 3);
+  assert.equal(v(['ln', 'e', '^', '(', '2', ')']), 2);
+  assert.ok(Math.abs(v(['sin', '2', '^', '(', '2', ')']) - Math.sin(4)) < 1e-12);
+  assert.ok(Math.abs(v(['sin', 'π', '^', '2']) - Math.sin(Math.PI ** 2)) < 1e-12);
+  assert.ok(Math.abs(v(['sin', '(', '2', ')', '^', '2']) - Math.sin(2) ** 2) < 1e-12);
+  assert.ok(Math.abs(v(['sin', '^', '2', '2']) - Math.sin(2) ** 2) < 1e-12);
+  const roots = MathCore.solve(['ln', 'x', '^', '2'], ['2']).roots.map(r => r.value);
+  assert.equal(roots.length, 2);
+  assert.ok(Math.abs(roots[0] + Math.E) < 1e-9 && Math.abs(roots[1] - Math.E) < 1e-9);
+});

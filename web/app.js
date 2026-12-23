@@ -270,12 +270,13 @@ function seqErase(L,s,near,drop){const rows=[L].concat(L.kids||[]),remove=()=>{d
  const fgone=inkHit({ink:L.ink.filter(t=>!t.read)},near),del=new Set();
  for(const R of rows)for(const g of R.syms)if(hitG(s,g))(g.ti!==undefined?[g.ti]:g.si!==undefined?SeqCore.eraseSpan(L.toks,g.si):[]).forEach(k=>del.add(k));
  drop(L,fgone);
- if(!del.size){if(!L.ink.length)return remove();return fgone.length>0}
+ const emptied=!L.ink.length&&!L.place;   // a line rebuilt from history never had handwriting (it has a place instead): that does not make it empty
+ if(!del.size){if(emptied)return remove();return fgone.length>0}
  let inkGone=null;
  if(seqFlat(L)){const cl=inkChars(L.ink.filter(t=>t.read));if(cl.length===L.syms.length){cl.sort((a,b)=>a.b.x0+a.b.x1-b.b.x0-b.b.x1);inkGone=L.syms.slice().sort((a,b)=>a.tx-b.tx).flatMap((g,i)=>del.has(g.ti)?cl[i].ss:[])}}
  if(inkGone)drop(L,inkGone);else L.stale=true;
  const keep=SeqCore.eraseTokens(L.toks,del),nt=keep.map(i=>L.toks[i]);
- if(!SeqCore.toGlyphs(nt).length||!L.ink.length)return remove();
+ if(!SeqCore.toGlyphs(nt).length||emptied)return remove();
  applyReading(L,nt,L.alts&&keep.map(i=>L.alts[i]||[]));L.sk=inkKey(L.ink);return true}
 function scribble(s,soft){let hit=false;const now=performance.now();ghosts.push({pts:s,t0:now});const near=polyNear(s,eraseR());
  const drop=(L,ts)=>{const gone=new Set(ts);if(gone.size)L.ink=L.ink.filter(t=>{if(gone.has(t)){ghosts.push({pts:t,t0:now});return false}return true})};
@@ -664,11 +665,15 @@ function strSeq(L,A){let o='',run='',inSup=false,l2=false;const flush=()=>{if(l2
 const textOf=L=>strSeq(L,seqs(L)[0]).replace(/=+$/,'').trim();
 const serial=L=>L.syms.map(g=>({c:ch(g),sup:g.sup>1?2:g.sup?1:0,fp:g.fp||'',fid:g.fid||'',cover:g.cover||0,pfid:g.pfid||'',pfp:g.pfp||'',br:g.br||''}));
 window.histSave=function(L){if(!L.syms.length)return;L.hid=L.hid||Date.now()+'-'+Math.random().toString(36).slice(2,6);clearTimeout(L.ht);
- L.ht=setTimeout(()=>{const r=computeAns(L);if(!r||!lines.includes(L))return;const e={id:L.hid,ts:Date.now(),syms:serial(L),F:L.F,ans:r.text,text:textOf(L)},i=HIST.findIndex(h=>h.id==L.hid);
+ L.ht=setTimeout(()=>{const r=computeAns(L);if(!r||!lines.includes(L))return;const e={id:L.hid,ts:Date.now(),syms:serial(L),rt:L.seq?L.rt:undefined,F:L.F,ans:r.text,text:textOf(L)},i=HIST.findIndex(h=>h.id==L.hid);
   if(i>=0)HIST[i]=e;else HIST.unshift(e);HIST=HIST.slice(0,100);histPersist()},1500)};
 function openHist(e){closeSheet();const L={syms:[],ans:[],ink:[],x0:toW(30,0)[0],base:toW(0,SH*.35)[1],F:e.F||70,at:null,hid:e.id};for(const q of lines)L.base=Math.max(L.base,q.base+q.F*1.5);
+ lines.push(L);
+ /* An entry with its reading is rebuilt from it, so it answers as it did when it was written: the glyphs alone do not say "mod", |x| or a matrix. It
+    has no handwriting behind it, hence stale. Entries saved before the reading was kept are rebuilt glyph by glyph. */
+ if(e.rt&&seqOn()){try{L.place={x0:L.x0,base:L.base,F:L.F};applyReading(L,e.rt.split(' '));if(L.syms.length){L.stale=true;kick();return}}catch(err){console.error(err)}dropReading(L);delete L.place}
  e.syms.forEach(s=>L.syms.push(newG([{c:s.c,p:1}],{sup:s.sup>1?2:!!s.sup,fp:s.fp||undefined,fid:s.fid||undefined,pfid:s.pfid||undefined,pfp:s.pfp||undefined,br:s.br||undefined,cover:s.cover,fresh:false})));
- lines.push(L);layout(L);L.syms.forEach(g=>{g.x=g.tx;g.y=g.ty+12;g.sz=g.tsz*.9;g.a=0;g.ta=1});updateAns(L);kick()}
+ layout(L);L.syms.forEach(g=>{g.x=g.tx;g.y=g.ty+12;g.sz=g.tsz*.9;g.a=0;g.ta=1});updateAns(L);kick()}
 /* ---------- export ---------- */
 function copyText(t){if(window.Android&&Android.copy){Android.copy(t);toast(T('copied'))}else{try{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();toast(T('copied'))}catch(e){}}}
 function shareText(t){if(window.Android&&Android.shareText)Android.shareText(t);else copyText(t)}
