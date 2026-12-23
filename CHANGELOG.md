@@ -5,10 +5,21 @@ and versions follow `MAJOR.MINOR` (the Android `versionName`).
 
 ## [Unreleased]
 
+## [6.9] - 2026-12-31
+
+Updates 6.8 in place from the app. `versionCode` 25.
+
 ### Added
 - **Fast ink**, on by default (menu → App): the line you are writing has a layer of its own and is drawn as soon as the pen
   moves, with a short predicted tip, instead of waiting for the next redraw of the whole board. The Android app also asks
   for the pen's movements as they happen. Predicted points are never stored or read. `web/fastink.js`, `web/app.js`.
+
+### Fixed
+- `log 10³`, `ln x²` and `sin x²` are read as the function of the power (`log 10³` is `3`, not `1`). Brackets keep the
+  other meaning: `(sin x)²`, `sin² x`.
+- History: a calculation reopened from history answers as it did when written. `mod`, `|x|`, `ln e²` and matrices came
+  back with no answer, and after a restart `2^(3²)` came back as `2³²`. Entries saved by 6.8 or older keep only their
+  glyphs, so the first two faults remain for those.
 
 ## [6.8] - 2026-11-17
 
