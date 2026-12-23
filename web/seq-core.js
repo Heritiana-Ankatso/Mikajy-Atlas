@@ -360,7 +360,7 @@ const SeqCore = (() => {
   function toGlyphs(tokens) {
     let i = 0, fids = 0, owner;                                      // owner: the token whose glyphs are being made (a fraction's bar belongs to \frac)
     const flat = [], peek = () => tokens[i], next = () => tokens[i++];
-    const glyph = (c, ctx, extra) => { const g = Object.assign({c}, extra); if (g.ti === undefined && owner !== undefined) g.si = owner; if (ctx.sup) g.sup = ctx.sup === 2 ? 2 : true; if (ctx.fid) { g.fp = ctx.fp; g.fid = ctx.fid; } flat.push(g); ctx.cnt.n++; return g; };
+    const glyph = (c, ctx, extra) => { const g = Object.assign({c}, extra); if (g.ti === undefined && owner !== undefined) g.si = owner; if (ctx.sup) g.sup = ctx.sup === 2 ? 2 : true; if (ctx.sub) g.sub = true; if (ctx.fid) { g.fp = ctx.fp; g.fid = ctx.fid; } flat.push(g); ctx.cnt.n++; return g; };
     function item(ctx) {
       if (peek() === '{') { next(); run(ctx, '}'); if (peek() === '}') next(); } else if (i < tokens.length) one(ctx, next());
     }
@@ -375,6 +375,10 @@ const SeqCore = (() => {
       if (t === '{') { run(ctx, '}'); if (peek() === '}') next(); }
       else if (t === '}' || t === '<nl>' || t === '\\left' || t === '\\right' || t === '\\quad') { /* structure only */ }
       else if (t === '^') item(Object.assign({}, ctx, {sup: ctx.sup ? 2 : true}));   // sup 2: a power inside an exponent, x^2 in e^(x^2/2)
+      else if (t === '_') item(Object.assign({}, ctx, {sub: true}));                   // under a limit, or the lower bound of an integral
+      else if (t === '\\int') glyph('∫', ctx, {ti});
+      else if (t === '\\to') glyph('→', ctx, {ti});
+      else if (t === '\\infty') glyph('∞', ctx, {ti});
       else if (t === '\\frac') {
         if (ctx.sup || (ctx.fid && ctx.depth >= 3)) {                  // inside an exponent, or nested too deep: inline a/b, bracketed unless both parts are simple
           const simple = at => {                                       // one token, or a {group} without sums, products or fractions (a leading minus is fine)
