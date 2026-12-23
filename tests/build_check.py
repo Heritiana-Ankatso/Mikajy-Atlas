@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 subprocess.run([sys.executable, str(ROOT / "web/build_web.py")], cwd=ROOT, check=True)
 page = (ROOT / "android/assets/index.html").read_text(encoding="utf-8")
 assert "<canvas id=\"pad\"" in page
-for name in ("PolyCore", "MathCore", "Calculus", "LinalgCore", "ModularCore", "LatexEval", "Typeset", "BoardCore", "ProbCore", "OdeCore", "Calculator", "I18n", "SettingsStore", "Store", "Recognizer", "Updates"):
+for name in ("PolyCore", "MathCore", "Calculus", "SymCore", "SymBridge", "LinalgCore", "ModularCore", "LatexEval", "Typeset", "BoardCore", "ProbCore", "OdeCore", "Calculator", "I18n", "SettingsStore", "Store", "Recognizer", "Updates"):
     assert f"const {name}" in page, name
 assert "CAS.special(" not in page
 assert "--canvas:#000000" in page and "--canvas:#ffffff" in page
@@ -18,17 +18,24 @@ assert len(page) > 100_000  # CNN weights actually included
 
 # Security properties of the shipped page.
 assert "Content-Security-Policy" in page and "default-src 'none'" in page and "connect-src 'none'" in page
-assert "unsafe-eval" not in page, "the page must not need eval"
+csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]*)"', page).group(1)
+assert "'unsafe-eval'" not in csp, "the page must not allow eval"
 # The vendored Nerdamer bundle (its own <script>, Apache-2.0, unmodified) contains exactly one `new Function`, in its
 # buildFunction() helper. The CSP forbids eval, so it could only throw; our code must never call it, and nothing else may eval.
 vendor = (ROOT / "web/vendor/nerdamer.js").read_text(encoding="utf-8")
 assert len(re.findall(r"\bnew Function\b", vendor)) == 1 and not re.search(r"\beval\(", vendor), "unexpected eval in vendored CAS"
-own = page.replace(vendor, "")
+# The SymPy worker's source (Pyodide, MPL-2.0, unmodified but for its export line) names eval for features SymPy does not
+# use; the CSP forbids eval, so those paths could only throw. Everything of ours is still checked.
+sym = re.search(r'<script id="sym" type="text/plain">(.*?)</script>', page, flags=re.DOTALL)
+assert sym, "SymPy worker source missing"
+for name in ("pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json", "sympy.zip", "mpmath.zip"):
+    assert (ROOT / "android/assets/sympy" / name).stat().st_size > 1000, f"SymPy asset missing: {name}"
+own = page.replace(vendor, "").replace(sym.group(1), "")
 assert vendor in page and "buildFunction" not in own, "our code must not call the CAS's eval-based helper"
 assert not re.search(r"\bnew Function\b|\beval\(", own), "eval / new Function must not be used"
 assert not re.search(r"""(?:src|href)\s*=\s*["']https?://""", page), "no remote resources"
 
-scripts = re.findall(r"<script>\s*(.*?)\s*</script>", page, flags=re.DOTALL)
+scripts = re.findall(r"<script>\s*(.*?)\s*</script>", page, flags=re.DOTALL) + [sym.group(1)]
 assert len(scripts) >= 2, "Missing application script"
 with tempfile.TemporaryDirectory() as temp:
     for n, code in enumerate(scripts):

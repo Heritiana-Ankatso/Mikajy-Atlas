@@ -6,6 +6,8 @@ and versions follow `MAJOR.MINOR` (the Android `versionName`).
 ## [Unreleased]
 
 ### Added
+- **SymPy inside the app** (offline, loaded on first need): equations and differential equations the built-in engines refused are
+  now solved, checked before they are shown. The APK grows by about 11 MB.
 - Write an expression with `x` and then `=` to get it factorised, expanded or simplified: `x²−5x+6=` gives `(x−3)(x−2)`,
   `(x²−4)/(x−2)=` gives `x+2, x≠2`. The answer is shown only when it has the same value and the same domain.
 - Calculus engine (no handwriting input yet): improper integrals (infinite bounds, endpoint singularities), infinite

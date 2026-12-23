@@ -5,9 +5,20 @@
    The Nerdamer CAS (web/vendor/nerdamer.js, Apache-2.0) is embedded in its own <script> so its UMD wrapper sets window.nerdamer.
    The stroke-sequence model (web/model/seq1.json, made by training/pack_seq.py), when present, goes into <script id="seq" type="text/plain">
    together with web/seq-core.js and runs in its own Worker; without it the page falls back to the classic recogniser."""
-import base64, json, os
+import base64, json, os, re, sys
 here = os.path.dirname(os.path.abspath(__file__))
 rd = lambda p: open(os.path.join(here, p), encoding='utf-8').read()
+# SymPy: the pinned runtime files go to android/assets/sympy/, its two scripts into the page as the source of a worker.
+sys.path.insert(0, os.path.join(here, '..', 'scripts'))
+sys.dont_write_bytecode = True
+import fetch_sympy
+pyodide = fetch_sympy.main()
+asm = pyodide['pyodide.asm.mjs'].replace('import.meta.url', '"https://sympy.invalid/pyodide.asm.mjs"')
+asm = re.sub(r'export\s+default\s+_createPyodideModule\s*;?', '', asm)
+assert not re.search(r'^\s*export\b|import\.meta', asm, flags=re.M), 'pyodide.asm.mjs is no longer a plain script once its export is removed'
+# Pyodide refuses a classic worker, which it detects by importScripts working; there is nothing to import here anyway.
+sym_source = 'self.importScripts = undefined;\n' + asm + '\n' + pyodide['pyodide.js'] + '\nconst ENGINE=' + json.dumps(rd('sympy/engine.py')) + ';\n' + rd('sympy/worker.js')
+sym_source = re.sub(r'</(script)', r'<\\/\1', sym_source, flags=re.I)
 model = rd('model/model4.f16.json')
 # Research-trained weights (MathWriting, CC BY-NC-SA) are named *-research* so they can never be mistaken for the clean seq1.json; the Max build prefers them.
 seq_path = os.path.join(here, 'model/seq1-research.json')
@@ -71,11 +82,12 @@ h2{font:600 34px/1 H,cursive;margin:0;color:var(--ink)}
 @media (orientation:landscape) and (max-height:520px){#panel{left:auto;right:0;top:0;bottom:0;max-height:none;width:min(500px,68%);border-radius:22px 0 0 22px;transform:translateX(28px)}#sheet.in #panel{transform:none}.tools{grid-template-columns:repeat(3,1fr)}.tool{font-size:22px;gap:8px}.hint{display:none}.row{padding:4px 0}.head{padding:8px 0 4px}}
 @media (prefers-reduced-motion:reduce){#panel,#back{transition:none}.opt.on .ring path{animation:none;stroke-dashoffset:0}}</style>""".replace("__FONT__", font)
 app = rd('app.js').replace('/*CLS*/', cls)
-CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; "
+# 'wasm-unsafe-eval' lets the SymPy worker compile its WebAssembly; JavaScript eval stays forbidden.
+CSP = ("default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; font-src data:; "
        "img-src data: blob:; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'")
 html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + CSP + '"><meta name="theme-color" content="#000000"><title>Mikajy Atlas</title><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">'
         + css + '</head><body><canvas id="pad" role="img" aria-label="Handwriting canvas: write a calculation with your finger"></canvas><button id="mb" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button><button id="zr" aria-label="Reset view">100%</button><div id="mem"></div><div id="sheet"><div id="back"></div><div id="panel"></div></div>'
-        '<script id="cnn" type="text/plain">\n' + rd('core_cnn.js').replace('/*MODEL*/', model) + '\n</script>' + (('<script id="seq" type="text/plain">\n' + rd('seq-core.js') + '\nconst SEQ_MODEL=' + seq_model + ';\n</script>') if seq_model else '') + '<script>\n' + rd('vendor/nerdamer.js') + '\n</script><script>\n' + rd('storage.js') + '\n' + rd('core_main.js') + '\n' + rd('recognizer.js') + '\n' + rd('seq-core.js') + '\n' + rd('edit-core.js') + '\n' + rd('poly-core.js') + '\n' + rd('math-core.js') + '\n' + rd('typeset.js') + '\n' + rd('i18n.js') + '\n' + rd('linalg-core.js') + '\n' + rd('modular-core.js') + '\n' + rd('latex-eval.js') + '\n' + rd('calculus.js') + '\n' + rd('board-core.js') + '\n' + rd('prob-core.js') + '\n' + rd('ode-core.js') + '\n' + rd('calculator.js') + '\n' + rd('settings.js') + '\n' + rd('updates.js') + '\n' + app + '\n</script></body></html>')
+        '<script id="cnn" type="text/plain">\n' + rd('core_cnn.js').replace('/*MODEL*/', model) + '\n</script>' + (('<script id="seq" type="text/plain">\n' + rd('seq-core.js') + '\nconst SEQ_MODEL=' + seq_model + ';\n</script>') if seq_model else '') + '<script id="sym" type="text/plain">\n' + sym_source + '\n</script>' + '<script>\n' + rd('vendor/nerdamer.js') + '\n</script><script>\n' + rd('storage.js') + '\n' + rd('core_main.js') + '\n' + rd('recognizer.js') + '\n' + rd('seq-core.js') + '\n' + rd('edit-core.js') + '\n' + rd('poly-core.js') + '\n' + rd('math-core.js') + '\n' + rd('typeset.js') + '\n' + rd('i18n.js') + '\n' + rd('linalg-core.js') + '\n' + rd('modular-core.js') + '\n' + rd('latex-eval.js') + '\n' + rd('calculus.js') + '\n' + rd('sym-core.js') + '\n' + rd('sym-bridge.js') + '\n' + rd('board-core.js') + '\n' + rd('prob-core.js') + '\n' + rd('ode-core.js') + '\n' + rd('calculator.js') + '\n' + rd('settings.js') + '\n' + rd('updates.js') + '\n' + app + '\n</script></body></html>')
 out = os.path.join(here, '..', 'android', 'assets', 'index.html')
 os.makedirs(os.path.dirname(out), exist_ok=True)
 open(out, 'w', encoding='utf-8').write(html)

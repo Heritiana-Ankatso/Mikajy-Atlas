@@ -189,6 +189,9 @@ const Calculus = (() => {
     return adaptive(u => at(u / (1 - u * u)) * (1 + u * u) / ((1 - u * u) * (1 - u * u)), -1, 1);
   }
 
+  /** integrate() for a caller that only wants a number or nothing. */
+  const quadrature = (f, a, b) => { try { return integrate(f, a, b); } catch (e) { if (e instanceof MathError) return null; throw e; } };
+
   /** ∞ written as a bound or a point: 'inf', '-inf' or the tokens ∞, -∞. 0 when the tokens are an ordinary expression. */
   function infinity(t) {
     const s = Array.isArray(t) ? t.join('') : t;
@@ -244,26 +247,36 @@ const Calculus = (() => {
     const point = inf || Core.evaluateAst(pointTree, 'rad');
     const target = inf ? (inf > 0 ? 'Infinity' : '-Infinity') : toCas(pointTree);
     const out = run(`limit(${toCas(ast)},x,${target}${!inf && side ? (side === '+' ? ',right' : ',left') : ''})`);
-    const sides = inf ? [Math.sign(inf)] : side === '+' ? [1] : side === '-' ? [-1] : [-1, 1];
+    if (/^-?Inf(inity)?$/.test(out.text)) {
+      const sign = out.text.startsWith('-') ? -1 : 1;
+      if (!approaches(f, point, side, sign * Infinity)) fail('unsupported');
+      return {kind: 'limit', text: sign > 0 ? '∞' : '-∞', value: sign * Infinity};
+    }
+    const got = casValue(out.text);
+    if (!Number.isFinite(got) || !approaches(f, point, side, got)) fail('undefined');
+    return {kind: 'limit', text: pretty(out.text), value: got};
+  }
+
+  /** Does f approach `got` (which may be ±Infinity) as x goes to `point` (which may be ±Infinity)? side: '+', '-' or both. */
+  function approaches(f, point, side, got) {
+    const inf = !Number.isFinite(point);
+    const sides = inf ? [Math.sign(point)] : side === '+' ? [1] : side === '-' ? [-1] : [-1, 1];
     const values = (s, steps) => steps.map(k => f(inf ? s * k : point + s * k));
     const near = inf ? [10, 1e2, 1e3, 1e4, 1e5, 1e6] : [1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6];
     let seqs = sides.map(s => values(s, near));
     // The limit is taken inside the domain: x·ln x at 0 has nothing on the left, and that side says nothing.
     const inside = sides.filter((s, i) => !seqs[i].every(Number.isNaN));
-    if (!inside.length) fail('undefined');
+    if (!inside.length) return false;
     seqs = seqs.filter(v => !v.every(Number.isNaN));
-    if (/^-?Inf(inity)?$/.test(out.text)) {
-      const sign = out.text.startsWith('-') ? -1 : 1;
+    if (!Number.isFinite(got)) {
+      const sign = Math.sign(got);
       // Grows without bound: same sign, strictly larger, and the steps do not die away (1 - 1/x creeps up but settles).
       const far = inf ? [10, 20, 40, 80, 160, 320] : near;
       const grows = v => v.every(Number.isFinite) && v.every((y, i) => !i || sign * (y - v[i - 1]) > 0)
         && sign * v[v.length - 1] > 0 && v.every((y, i) => i < 2 || Math.abs(y - v[i - 1]) >= 0.5 * Math.abs(v[i - 1] - v[i - 2]));
-      if (!inside.every(s => grows(values(s, far)))) fail('unsupported');
-      return {kind: 'limit', text: sign > 0 ? '∞' : '-∞', value: sign * Infinity};
+      return inside.every(s => grows(values(s, far)));
     }
-    const got = casValue(out.text);
-    if (!Number.isFinite(got)) fail('undefined');
-    // Each side must reach the CAS value: either it has settled on it (last two samples agree), or a steep but convergent
+    // Each side must reach the value: either it has settled on it (last two samples agree), or a steep but convergent
     // function ((1+x)^400 at 0 moves by 4e-3 between the last two samples) closes in on it, the gap shrinking at every step.
     // |x|/x at 0 has two different one-sided limits and sin(1/x) none: their gap does not shrink, so they stay 'undefined'.
     const settled = v => close(v[4], v[5], 1e-3) && close(v[5], got, 1e-3);
@@ -273,8 +286,7 @@ const Calculus = (() => {
       const gap = v.map(y => Math.abs(y - got));
       return gap.some((g, i) => i >= 2 && g <= 1e-3 * (1 + Math.abs(got)) && g <= gap[i - 1] / 3 && gap[i - 1] <= gap[i - 2] / 3);
     };
-    if (!seqs.every(v => v.slice(-2).every(Number.isFinite) && (settled(v) || closesIn(v)))) fail('undefined');
-    return {kind: 'limit', text: pretty(out.text), value: got};
+    return seqs.every(v => v.slice(-2).every(Number.isFinite) && (settled(v) || closesIn(v)));
   }
 
   // ---- "expression =" with x in it: factorised, expanded or simplified, whichever says something new ----
@@ -499,6 +511,6 @@ const Calculus = (() => {
     } catch (_) { return none; }
   }
 
-  return Object.freeze({derivative, antiderivative, definite, limit, rewrite, solveEquation, exactValue, exactComplexValue, sqrtRational, compare, exactRoots, casValue, splitTopList: splitTop, prettyExact});
+  return Object.freeze({derivative, antiderivative, definite, limit, rewrite, quadrature, approaches, solveEquation, exactValue, exactComplexValue, sqrtRational, compare, exactRoots, casValue, splitTopList: splitTop, prettyExact});
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Calculus;

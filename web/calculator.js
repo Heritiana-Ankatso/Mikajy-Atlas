@@ -11,6 +11,7 @@ const Calculator = (() => {
   const SeqC = typeof module !== 'undefined' && module.exports ? require('./seq-core.js') : SeqCore;
   const Linalg = typeof module !== 'undefined' && module.exports ? require('./linalg-core.js') : LinalgCore;
   const I18 = typeof module !== 'undefined' && module.exports ? require('./i18n.js') : I18n;
+  const Sym = typeof module !== 'undefined' && module.exports ? require('./sym-core.js') : SymCore;
   const textPiece = s => ({s: String(s)});
   const textOf = pieces => pieces.map(p => p.tex ? p.text : p.m ? '[' + p.m.rows.map(row => row.map(cell => textOf(cell)).join(' ')).join('; ') + ']' : p.s === undefined ? p.f.join('/') : p.sup ? '^' + (p.s.length > 1 ? '(' + p.s + ')' : p.s) : p.s).join('').replace(/⁄/g, '/');
   const niceNumber = v => {
@@ -250,8 +251,34 @@ const Calculator = (() => {
     } catch (error) {
       if (!(error instanceof Core.MathError)) throw error;
       if (error.code === 'syntax' || !explicit) return null;
-      return asResponse([textPiece('= ' + W(error.code === 'undefined' ? 'undefined' : 'unsupported'))], undefined);
+      const response = asResponse([textPiece('= ' + W(error.code === 'undefined' ? 'undefined' : 'unsupported'))], undefined);
+      // an equation in x that the engines here cannot solve may be one SymPy can: the page asks it and checks the answer
+      if (error.code === 'unsupported' && eqIndex >= 0 && tokens.includes('x')) {
+        const request = Sym.request('solve', {l: tokens.slice(0, eqIndex), r: tokens.slice(eqIndex + 1)}, settings);
+        if (request) return {...response, cas: request};
+      }
+      return response;
     }
+  }
+
+  /** SymPy's answer to a request, checked and written like the other answers; null when it does not pass. */
+  function fromSymPy(request, answer, settings = {}) {
+    const result = Sym.verify(request, answer);
+    if (!result) return null;
+    const format = settings.fmt || 'dec';
+    if (result.kind === 'none') return asResponse([textPiece('S=∅')], undefined);
+    if (result.kind === 'roots' || result.kind === 'periodic') {
+      const pieces = [textPiece('x=')];
+      result.roots.forEach((r, i) => {
+        if (i) pieces.push(textPiece(', '));
+        if (result.kind === 'roots' && (format === 'dec' || r.text.length > 48)) pieces.push(...numberPieces({value: r.value, rational: null}, 'dec'));
+        else pieces.push(...typeset(r.text));
+      });
+      if (result.kind === 'periodic') pieces.push(textPiece(',  n∈ℤ'));
+      return asResponse(pieces, result.kind === 'roots' ? result.roots[0].value : undefined);
+    }
+    const named = /^([a-zA-Z]\w*=)/.test(result.text);
+    return asResponse([...(named || settings.trailingEquals ? [] : [textPiece('=')]), ...(named ? typesetEq(result.text) : typeset(result.text))], result.value);
   }
 
   /** What the recogniser's LaTeX means beyond plain arithmetic: user functions (f(x) = ..., f(3)), probability (X ~ B(n, p), P(X = 2)), differential
@@ -266,7 +293,11 @@ const Calculator = (() => {
     const fail = error => {
       const code = error && error.code;
       if (!code || code === 'syntax' || !explicit) return null;
-      return asResponse([textPiece('= ' + W(code === 'undefined' ? 'undefined' : 'unsupported'))], undefined);
+      const response = asResponse([textPiece('= ' + W(code === 'undefined' ? 'undefined' : 'unsupported'))], undefined);
+      if (code === 'unsupported' && Ode.applies(tokens)) {            // a differential equation beyond OdeCore: ask SymPy
+        try { return {...response, cas: Sym.odeRequest(Ode.parse(Ode.prepare(tokens)))}; } catch (_) { /* not readable as one */ }
+      }
+      return response;
     };
     const eq = [...(!trailingEquals && tokens[tokens.length - 1] !== '=' ? [textPiece('=')] : [])];
     try {
@@ -313,6 +344,6 @@ const Calculator = (() => {
       }
     } catch (error) { return fail(error); }
   }
-  return Object.freeze({compute, computeLatex, numberPieces});
+  return Object.freeze({compute, computeLatex, fromSymPy, numberPieces});
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Calculator;

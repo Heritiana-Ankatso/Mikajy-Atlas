@@ -233,6 +233,6 @@ const OdeCore = (() => {
     audit(F, ics, y, ics.length ? [] : sol.consts);
     return {text: 'y=' + Calc.prettyExact(y), y, constants: ics.length ? [] : sol.consts};
   }
-  return Object.freeze({applies, solve, parse, toCas, OdeError});
+  return Object.freeze({applies, solve, parse, toCas, prepare: strip, OdeError});
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = OdeCore;

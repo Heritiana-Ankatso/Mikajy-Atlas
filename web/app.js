@@ -155,7 +155,17 @@ function reveal(L){if(ptrs.size||gest)return;const gs=L.syms.concat(L.ans).filte
  if(sx1>SW-m)vx=Math.max(vx-(sx1-(SW-m)),m-k*x0);               // slide left to show the end, but keep the start on screen
  else vx+=m-sx0;                                                 // the start is off the left edge: slide back
  viewTo={x:vx,y:vy,k};kick()}
+/* What the built-in engines cannot answer goes to SymPy (loaded on first need): "= ..." stands there until it has answered
+   and the answer has passed its check; without an answer the line keeps the built-in one. */
 function computeAns(L) {
+  const r=builtInAns(L);
+  if(!r||!r.cas||!SymBridge.available())return r;
+  const got=SymBridge.peek(r.cas);
+  if(got!==undefined)return (got&&Calculator.fromSymPy(r.cas,got,{...SET,lang:LANG}))||r;
+  SymBridge.ask(r.cas).then(()=>{if(lines.includes(L)){L.at='\0';updateAns(L);kick()}});
+  return {pieces:[{s:'= ...'}],text:'= ...'};
+}
+function builtInAns(L) {
   const last=L.syms[L.syms.length-1],trailingEquals=!!(last&&ch(last)=='=');
   if(L.rt){const lx=Calculator.computeLatex(L.rt.split(' '),{...SET,lang:LANG},trailingEquals,storeFor(L));if(lx!==undefined)return lx}   // matrices, mod, congruences: from the model's LaTeX
   let tokens=null;

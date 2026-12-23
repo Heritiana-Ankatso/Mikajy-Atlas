@@ -79,6 +79,10 @@ solutions, are refused. An equation that is true everywhere *except* at excluded
 calculations use a finite real-number domain. Division by zero, invalid roots/logarithms,
 `0^0` and undefined trigonometric values are rejected.
 
+**SymPy, on demand:** what the built-in engines cannot do (harder equations such as `e^(2x)−3e^x+2=0` or `cos 2x = cos x`, more
+differential equations) goes to SymPy, running offline in a worker (Pyodide). It loads the first time it is needed, which takes a few
+seconds (`= ...` shows meanwhile); its answers are checked numerically like the others. Real domain only.
+
 **Factorise, expand, simplify:** an expression in `x` followed by `=` is rewritten (`x²−5x+6=` → `(x−3)(x−2)`, `(x+1)²=` → `x²+2x+1`,
 `(x²−4)/(x−2)=` → `x+2, x≠2`). It is shown only when it says something new and matches the original's value and domain.
 
@@ -133,6 +137,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together
 ```bash
 npm test                 # node --test tests/*.test.cjs   (no dependencies)
 npm run check:build      # builds the offline page; CSP / no-eval / model-sync / syntax checks
+                         # the first build downloads the pinned SymPy runtime (needs the network once)
+node --test tests/sympy_engine.cjs   # the shipped SymPy worker, after a build
 npm run test:browser     # needs: pip install playwright && playwright install chromium
 npm run test:java        # update parser with -Werror (JDK + one pinned download)
 MIKAJY_UNSIGNED_ONLY=1 ./build_apk.sh   # unsigned, non-installable verification APK
