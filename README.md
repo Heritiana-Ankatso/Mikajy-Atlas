@@ -79,8 +79,13 @@ solutions, are refused. An equation that is true everywhere *except* at excluded
 calculations use a finite real-number domain. Division by zero, invalid roots/logarithms,
 `0^0` and undefined trigonometric values are rejected.
 
-**Calculus (engine only):** derivatives, antiderivatives, definite integrals and limits run through the bundled Nerdamer CAS in `web/calculus.js`,
-but an answer is shown only when an independent numeric check of your original expression agrees; the recogniser cannot read `∫`/`lim` yet.
+**Calculus, by hand:** write `∫ … dx` (with or without bounds), `lim` with `x→a` under it, or `d/dx` in front of an expression, and the answer
+appears (`∫₀¹ x² dx = 1/3`, `∫ 2t dt = t²+C`, `lim x→0 sin x / x = 1`). The variable may be `x`, `t` or another letter. An integral needs its `dx`.
+The stroke model has no `∫`, `→` or `∞`, so `web/calc-ink.js` finds those by their shape and place and the model reads each part (bounds,
+integrand, point, body) on its own. Answers run through the bundled Nerdamer CAS in `web/calculus.js` and are shown only when an independent
+numeric check of your expression agrees. Refused as `unsupported`: improper integrals (a bound at `∞`), limits that are infinite or do not exist,
+and integrals the CAS cannot do. On real stylus ink it had never seen (MathWriting test split, a small sample) a whole integral was read exactly
+10 times in 22 and a whole limit 10 times in 37: check the reading before trusting the answer.
 **Symbolic first:** exact closed forms (`2√2`, `√2/2`, `±√2`) lead and the decimal follows; `True`/`False` for statements about constants;
 periodic equations as `x = nπ, n ∈ ℤ`.
 

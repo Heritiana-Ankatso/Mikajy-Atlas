@@ -20,6 +20,9 @@ TOKENS = [
     (r"{ 3 } ^ { - 1 } \times 3", "=1"),
     (r"\frac { \frac { 2 } { 3 } } { \frac { 5 } { 9 } }", "=1.2"),          # a fraction over a fraction
     (r"1 + \frac { 3 } { 2 + \frac { 1 } { 2 } }", "=2.2"),
+    (r"\int _ { 0 } ^ { 2 } 3 x ^ { 2 } d x", "=8"),                          # calculus readings (calc-ink.js puts them together)
+    (r"\lim _ { x \to 0 } \frac { \sin x } { x }", "=1"),
+    (r"\frac { d } { d x } x ^ { 3 }", "=3·x^2"),
 ]
 
 

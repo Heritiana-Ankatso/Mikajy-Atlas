@@ -5,6 +5,14 @@ and versions follow `MAJOR.MINOR` (the Android `versionName`).
 
 ## [Unreleased]
 
+### Added
+- **Calculus by hand.** `∫ … dx` with or without bounds, `lim` with `x→a` written under it, and `d/dx` are read from handwriting and answered.
+  The model has no sign for `∫`, `→` or `∞`, so these are found by shape (`web/calc-ink.js`, two small networks in `web/calc-ink-research.js`,
+  trained on MathWriting) and the model reads each part. Definite integrals are exact when they can be (`1/3`, `ln 2`, `e−1`). Improper
+  integrals and infinite limits are shown as unsupported. Measured on MathWriting test ink (never trained on): the integral sign is found in
+  83 of 86 integrals and seen by mistake in 2.7 % of other lines, where the missing `dx` stops it; a whole integral is read exactly in 10 of
+  22, a whole limit in 10 of 37; 1 of 7,399 other lines was read as calculus. Not tried with a finger or on a phone.
+
 ### Fixed
 - `log 10³`, `ln x²` and `sin x²` are read as the function of the power (`log 10³` is `3`, not `1`). Brackets keep the
   other meaning: `(sin x)²`, `sin² x`.
