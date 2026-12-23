@@ -1,7 +1,7 @@
 /* Handwritten calculus the stroke model has no symbols for. It reads digits, letters and fractions, but not the integral sign, the arrow of a
  * limit or infinity, so those are found here from the ink's shape and layout; the model then reads each part (bounds, integrand, point, body) on
  * its own, and the parts are put together as LaTeX tokens for calculator.js:
- *   \\int _ { a } ^ { b } { f } d x        \\lim _ { x \\to a } { f }        (d/dx is read by the model itself)
+ *   \\int _ { a } ^ { b } f d x        \\lim _ { x \\to a } f        (d/dx is read by the model itself)
  * Pure: no DOM, no model. Strokes are arrays of [x, y] points; the caller supplies the function that reads a group of them. */
 const CalcInk = (() => {
   'use strict';
@@ -81,7 +81,7 @@ const CalcInk = (() => {
     return out.sort((i, j) => boxes[i].x0 - boxes[j].x0);
   }
 
-  const isInfinity = s => { const b = box(s); return b.w > b.h && symbol([s]).infinity > .5; };
+  const isInfinity = s => { const b = box(s); return b.w > 1.15 * b.h && symbol([s]).infinity > .25; };   // only asked where a number is expected
   /** Arrows "→" among the strokes, each one stroke, or a level shaft with the one or two strokes of its head at the right end. -> [[indices]] */
   function arrows(strokes) {
     const boxes = strokes.map(box), unit = unitOf(boxes), cands = [];
@@ -94,7 +94,7 @@ const CalcInk = (() => {
       if (near.length > 1) cands.push([i, near[0], near[1]]);
     });
     const scored = cands.map(ids => ({ids, b: unionBox(boxes, ids)})).filter(o => o.b.w > .8 * o.b.h && o.b.h < 1.6 * unit)
-      .map(o => ({ids: o.ids, p: symbol(o.ids.slice().sort((a, b) => a - b).map(i => strokes[i])).arrow})).filter(o => o.p > .6).sort((a, b) => b.p - a.p);
+      .map(o => ({ids: o.ids, p: symbol(o.ids.slice().sort((a, b) => a - b).map(i => strokes[i])).arrow})).filter(o => o.p > .6).sort((a, b) => b.p + .2 * b.ids.length - a.p - .2 * a.ids.length);   // a head drawn apart belongs to its shaft
     const used = new Set(), out = [];
     for (const o of scored) if (!o.ids.some(i => used.has(i))) { o.ids.forEach(i => used.add(i)); out.push(o.ids); }
     return out;
@@ -115,7 +115,7 @@ const CalcInk = (() => {
     }
     const bound = (zone) => {
       const got = [], cands = rest.filter(i => !inBody.has(i) && zone(boxes[i])).sort((i, j) => boxes[i].x0 - boxes[j].x0);
-      let edge = S.x1 + .5 * unit;
+      let edge = S.x1 + Math.max(unit, .28 * S.h);
       for (const i of cands) if (boxes[i].x0 <= edge) { got.push(i); edge = Math.max(edge, boxes[i].x1 + .5 * unit); }
       return got;
     };
@@ -141,7 +141,11 @@ const CalcInk = (() => {
         && others.some(k => cx(boxes[k]) > boxes[i].x0 && cx(boxes[k]) < boxes[i].x1 && cy(boxes[k]) > boxes[i].y1 + .15 * unit);
       const after = others.filter(i => cx(boxes[i]) > A.x1 - .1 * A.w && level(i) && cy(boxes[i]) > A.y0 - .45 * unit).sort((i, j) => boxes[i].x0 - boxes[j].x0);
       const point = []; let edge = A.x1;
-      for (const i of after) { if (boxes[i].x0 - edge > (point.length ? .8 * unit : reach) || fraction(i)) break; point.push(i); edge = Math.max(edge, boxes[i].x1); }
+      const small = unionBox(boxes, variable);
+      for (const i of after) {                                                  // the body is written larger and reaches higher than what is under "lim"
+        if (boxes[i].x0 - edge > (point.length ? .8 * unit : reach) || fraction(i) || boxes[i].y0 < A.y0 - 1.3 * Math.max(small.h, .7 * unit)) break;
+        point.push(i); edge = Math.max(edge, boxes[i].x1);
+      }
       if (!point.length) continue;
       const sub = unionBox(boxes, [...variable, ...arrow, ...point]);
       const above = others.filter(i => !variable.includes(i) && !point.includes(i));
@@ -160,15 +164,37 @@ const CalcInk = (() => {
 
   const braced = t => ['{', ...t, '}'];
   const oneLetter = t => t.length === 1 && /^[a-z]$/.test(t[0]);
+  /* what a limit can be taken at: a number, a constant, ∞ or a letter, perhaps signed or a fraction of these; anything else was not "x → a" */
+  const isPoint = t => /^([-+] )?([0-9](?: [0-9.])*|\\pi|\\infty|[a-z]|\\frac \{ [0-9a-z\\pi ]+ \} \{ [0-9a-z\\pi ]+ \})$/.test(t.join(' '));
+  /* "lim" as the model reads it: a few letters (it has never seen the word, so any of its letters will do), no digits or signs */
+  const isLim = t => { const s = t.filter(u => !['_', '^', '{', '}'].includes(u)); return s.length > 0 && s.length <= 4 && s.every(u => /^([a-zA-Z]|\\ln)$/.test(u)) && s.some(u => /^([imIM]|\\ln)$/.test(u)); };
   const rename = (tokens, v) => v === 'x' ? tokens : tokens.includes('x') ? null : tokens.map(t => t === v ? 'x' : t);
 
-  /** Reads each part of a plan with `run(strokes) -> Promise<tokens>` and puts them together. null when the parts do not make sense as calculus,
-   * so that the line is then read the ordinary way. */
+  /* A bound or a point is a constant, and a character read on its own is easily taken for a letter of the same shape: a round letter is a zero,
+   * a lone bar is a one, and otherwise the likeliest digit, π or e among the runners-up is preferred to a letter the engines cannot use. */
+  const LOOKALIKE = {O: '0', o: '0', D: '0', Q: '0', l: '1', I: '1', '|': '1'};
+  function asConstant(t) {
+    if (t.length !== 1 || /^([0-9]|\\pi|\\infty|e)$/.test(t[0])) return t;
+    if (LOOKALIKE[t[0]]) return [LOOKALIKE[t[0]]];
+    const better = ((t.alts && t.alts[0]) || []).find(a => a.p > .02 && /^([0-9]|\\pi|e)$/.test(a.t));
+    return better ? [better.t] : t;
+  }
+  /** The integrand and its "d x", as the model read them; the x of "dx" is often taken for ×, and a d is accepted from the runners-up. */
+  function differential(body) {
+    const t = body.slice(), n = t.length, alts = body.alts || [];
+    if (n < 2) return null;
+    if (t[n - 1] === '\\times' || t[n - 1] === 'X') t[n - 1] = 'x';
+    if (t[n - 2] !== 'd' && (alts[n - 2] || []).some(a => a.t === 'd' && a.p > .05)) t[n - 2] = 'd';
+    return t[n - 2] === 'd' && /^[a-ce-z]$/.test(t[n - 1]) ? t : null;
+  }
+
+  /** Reads each part of a plan with `run(strokes) -> Promise<tokens, with .alts per token>` and puts them together. null when the parts do not
+   * make sense as calculus, so that the line is then read the ordinary way. */
   async function read(strokes, p, run) {
     const take = ids => { const s = ids.slice().sort((i, j) => i - j).map(i => strokes[i]); return run(s); };
     const value = async ids => {                                     // a bound or the point of a limit; ∞ with its sign is told by its shape
       const inf = ids.filter(i => isInfinity(strokes[i]));
-      if (!inf.length) return ids.length ? take(ids) : [];
+      if (!inf.length) return ids.length ? asConstant(await take(ids)) : [];
       if (inf.length > 1) return null;
       const sign = ids.filter(i => i !== inf[0]);
       if (!sign.length) return ['\\infty'];
@@ -176,17 +202,17 @@ const CalcInk = (() => {
       return sign.length === 2 ? ['+', '\\infty'] : null;
     };
     if (p.kind === 'int') {
-      const body = await take(p.body), n = body.length;
-      if (n < 2 || body[n - 2] !== 'd' || !/^[a-z]$/.test(body[n - 1]) || body[n - 1] === 'd') return null;   // without "dx" it is not (yet) an integral
+      const body = differential(await take(p.body)); if (!body) return null;                                   // without "dx" it is not (yet) an integral
+      const n = body.length;
       const lower = await value(p.lower), upper = await value(p.upper);
       if (!lower || !upper) return null;
       const f = rename(body.slice(0, -2), body[n - 1]); if (!f) return null;
-      return ['\\int', ...(lower.length ? ['_', ...braced(lower)] : []), ...(upper.length ? ['^', ...braced(upper)] : []), ...braced(f.length ? f : ['1']), 'd', 'x'];
+      return ['\\int', ...(lower.length ? ['_', ...braced(lower)] : []), ...(upper.length ? ['^', ...braced(upper)] : []), ...f, 'd', 'x'];
     }
-    const variable = await take(p.variable), point = await value(p.point);
-    if (!oneLetter(variable) || !point || !point.length) return null;
-    const body = p.body.length ? await take(p.body) : [], f = rename(body, variable[0]);
-    return f ? ['\\lim', '_', '{', 'x', '\\to', ...point, '}', ...(f.length ? braced(f) : [])] : null;
+    const read1 = await take(p.variable), variable = read1.map(t => /^[A-Z]$/.test(t) ? t.toLowerCase() : t), point = await value(p.point);
+    if (!oneLetter(variable) || !point || !isPoint(point) || !p.body.length || !isLim(await take(p.word))) return null;
+    const body = await take(p.body), f = rename(body, variable[0]);
+    return f ? ['\\lim', '_', '{', 'x', '\\to', ...point, '}', ...f] : null;
   }
   return Object.freeze({box, resample, features, raster, symbol, integrals, isInfinity, arrows, plan, read});
 })();

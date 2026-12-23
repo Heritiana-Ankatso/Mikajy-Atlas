@@ -43,6 +43,8 @@ function drawInk(s,a){if(a<=.01)return;ctx.globalAlpha=a;ctx.strokeStyle=ctx.fil
 function drawRad(g,a){const s=g.sz,x=g.x,y=g.y,top=y-(g.ru||.8)*s,bot=y+(g.rd===undefined?-.02:g.rd)*s,h=bot-top;ctx.globalAlpha=a;ctx.strokeStyle=g.ans?palette.accent:palette.ink;ctx.lineWidth=Math.max(2,s*.055);ctx.lineCap=ctx.lineJoin='round';
  // the sign spans its radicand: the bar clears the top of a stacked fraction and the hook reaches its bottom; the little tick keeps its size
  ctx.beginPath();ctx.moveTo(x+.02*s,bot-Math.min(.44*h,.4*s));ctx.lineTo(x+.1*s,bot-Math.min(.53*h,.47*s));ctx.lineTo(x+.26*s,bot);ctx.lineTo(x+.5*s,top);ctx.lineTo(Math.max(g.vx,x+.56*s),top);ctx.stroke();ctx.globalAlpha=1}
+function drawInt(g,a){const s=g.sz,x=g.x,y=g.y;ctx.globalAlpha=a;ctx.strokeStyle=g.ans?palette.accent:palette.ink;ctx.lineWidth=Math.max(2,s*.06);ctx.lineCap=ctx.lineJoin='round';
+ ctx.beginPath();ctx.moveTo(x+.48*s,y-.82*s);ctx.bezierCurveTo(x+.44*s,y-.99*s,x+.24*s,y-.98*s,x+.25*s,y-.66*s);ctx.lineTo(x+.25*s,y-.02*s);ctx.bezierCurveTo(x+.26*s,y+.3*s,x+.07*s,y+.32*s,x+.02*s,y+.16*s);ctx.stroke();ctx.globalAlpha=1}
 function drawBar(g,a){ctx.globalAlpha=a;ctx.strokeStyle=g.ans?palette.accent:palette.ink;ctx.lineWidth=Math.max(2.5,g.sz*.05);ctx.lineCap='round';ctx.beginPath();ctx.moveTo(g.x,g.y);ctx.lineTo(g.x+g.bw,g.y);ctx.stroke();ctx.globalAlpha=1}
 function drawMat(g,a){const s=g.sz,x=g.x,y=g.y,h=Math.max(g.mh||0,.5*s),w=Math.max(g.bw,.6*s),t=y-h/2,b=y+h/2,k=.22*s;ctx.globalAlpha=a;ctx.strokeStyle=g.ans?palette.accent:palette.ink;ctx.lineWidth=Math.max(2.5,s*.05);ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();
  if(g.br=='('){ctx.moveTo(x+k,t);ctx.quadraticCurveTo(x-.08*s,y,x+k,b);ctx.moveTo(x+w-k,t);ctx.quadraticCurveTo(x+w+.08*s,y,x+w-k,b)}
@@ -53,6 +55,7 @@ function drawOver(g,a){const s=g.sz,y=g.y-.86*s;ctx.globalAlpha=a;ctx.strokeStyl
 function drawG(g){const col=g.ans?palette.accent:palette.ink;ctx.fillStyle=col;ctx.font=Math.round(g.sz)+'px '+FONT;ctx.textBaseline='alphabetic';
  const a=Math.max(0,Math.min(1,g.a)),c=ch(g);
  if(c=='√')drawRad(g,a);
+ else if(c=='∫')drawInt(g,a);
  else if(c=='§')drawBar(g,a);
  else if(c=='▦')drawMat(g,a);
  else if(c=='‾')drawOver(g,a);
@@ -77,11 +80,11 @@ function step(dt,now){let act=false;const tick=g=>{if(stepG(g,dt,now))act=true};
  fx.forEach(tick);if(fx.length)fx=fx.filter(g=>g.a>.02);if(ghosts.length)ghosts=ghosts.filter(g=>now-g.t0<420);return act||ghosts.length>0}
 function kick(){if(!raf){tPrev=performance.now();raf=requestAnimationFrame(frame)}}
 function frame(now){raf=0;const dt=Math.min(.05,(now-tPrev)/1000);tPrev=now;const act=step(dt,now);render(now);if(act||cur)kick()}
-const adv=(c,F)=>{if(c=='√')return F*.62;if(c=='‾')return 0;ctx.font=F+'px '+FONT;return ctx.measureText(disp(c)).width};
+const adv=(c,F)=>{if(c=='∫')return F*.52;if(c=='√')return F*.62;if(c=='‾')return 0;ctx.font=F+'px '+FONT;return ctx.measureText(disp(c)).width};
 function coverN(A,k){const g=A[k];if(g.cover>0)return Math.min(g.cover,A.length-k-1);let j=k+1,n=0;if(j>=A.length)return 0;
  if(ch(A[j])=='('){let d=0;for(;j<A.length;j++){const q=ch(A[j]);if(q=='(')d++;if(q==')'){d--;if(d==0){j++;break}}}return j-k-1}
  while(j<A.length){const q=ch(A[j]),ok=A[j].sup?n>0:/[0-9.πe]/.test(q);if(!ok)break;n++;j++}return n}
-const supZ=g=>g.sup>1?.465:g.sup?.62:1,supY=g=>g.sup>1?.67:g.sup?.42:0;   // size and lift of a superscript (2 = a power inside an exponent)
+const supZ=g=>g.sup>1?.465:g.sup||g.sub?.62:1,supY=g=>g.sup>1?.67:g.sup?.42:g.sub?-.2:0;   // size and lift of a superscript (2 = a power inside an exponent) or a subscript
 const isPart=g=>typeof g.fp=='string'&&/^(n|d|r\d+c\d+)$/.test(g.fp);
 const isHeadG=g=>g.fp=='bar'||g.fp=='head';
 const partsOf=(L,bar,p)=>L.syms.concat(L.ans).filter(s=>s.fid===bar.fid&&s.fp==p||isHeadG(s)&&s.pfid===bar.fid&&s.pfp==p);   // a part's glyphs, nested containers included
@@ -91,7 +94,7 @@ function seqs(L,list=L.syms){const top=[],m=new Map();for(const g of list){if(is
    far a sequence reaches above and below its baseline, so a fraction inside a numerator lifts it clear of the bar, and matrix rows get
    exactly the height their entries need. */
 const isFB=g=>(ch(g)=='§'&&g.fp=='bar')||g.fp=='head';
-const extOf=(L,A,s)=>{let up=0,dn=0;for(const g of A){let u,d;if(isFB(g)){const e=boxExt(L,g,s*supZ(g));u=e.up;d=e.dn}else{const z=supZ(g);u=.72*s*z+supY(g)*s;d=.22*s*z}up=Math.max(up,u);dn=Math.max(dn,d)}return{up,dn}};
+const extOf=(L,A,s)=>{let up=0,dn=0;for(const g of A){let u,d;if(isFB(g)){const e=boxExt(L,g,s*supZ(g));u=e.up;d=e.dn}else{const z=supZ(g);u=.72*s*z+supY(g)*s;d=.22*s*z-Math.min(0,supY(g))*s}up=Math.max(up,u);dn=Math.max(dn,d)}return{up,dn}};
 function partOffs(L,g,s){const sn=.8*s,N=extOf(L,partsOf(L,g,'n'),sn),D=extOf(L,partsOf(L,g,'d'),sn);return{sn,N,D,nOff:Math.max(.14*s,N.dn+.06*s),dOff:Math.max(.14*s+.55*sn,D.up+.1*s)}}
 function fracExt(L,g,s){const o=partOffs(L,g,s);return{up:.28*s+o.nOff+o.N.up,dn:Math.max(.22*s,o.dOff-.28*s+o.D.dn)}}
 const seqW=(L,A,s)=>A.reduce((w,g)=>w+(isFB(g)?boxW(L,g,s*supZ(g)):adv(ch(g),s*supZ(g)))+.06*s*supZ(g),0);
@@ -189,7 +192,7 @@ function attach(s){const b=bb(s),cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2;
  if(best&&bd==0){best.ink.push(s);return}
  lines.push({syms:[],ans:[],ink:[s],x0:0,base:0,F:80,at:null})}
 const ovl=(a,e)=>{const w=Math.min(a.x1,e.x1)-Math.max(a.x0,e.x0),h=Math.min(a.y1,e.y1)-Math.max(a.y0,e.y0);return w>0&&h>0?w*h/Math.max(1,(a.x1-a.x0)*(a.y1-a.y0)):0};
-const GB={'(':.9,')':.9,'√':.85,l:.7,t:.62};
+const GB={'(':.9,')':.9,'√':.85,'∫':.95,l:.7,t:.62};
 const gbox=g=>{const c=ch(g);if(c=='▦')return{x0:g.x,x1:g.x+Math.max(g.bw,g.w),y0:g.y-(g.mh||g.sz)/2,y1:g.y+(g.mh||g.sz)/2};if(c=='§')return{x0:g.x,x1:g.x+Math.max(g.bw,g.w),y0:g.y-.12*g.sz,y1:g.y+.12*g.sz};return{x0:g.x,x1:g.x+Math.max(g.w,g.sz*.3),y0:g.y-(GB[c]||.62)*g.sz,y1:g.y+(c=='g'?.25:.12)*g.sz}};
 const resamp=Recognizer.resample;
 function cusps(s){const p=resamp(s,8);let n=0;for(let i=0;i+6<p.length;){const a=[p[i+3][0]-p[i][0],p[i+3][1]-p[i][1]],b=[p[i+6][0]-p[i+3][0],p[i+6][1]-p[i+3][1]];
@@ -364,7 +367,7 @@ const SYMTOK=/^([0-9a-zA-Z+\-=().,<>!]|\\times|\\div|\\pi)$/,TOKCH={'\\times':'*
 function candidates(o,row,off,alts){const base=[{c:o.c,p:1,tok:row[o.ti]}];if(o.ti===undefined||!alts||!SYMTOK.test(row[o.ti]))return base;
  for(const a of alts[off+o.ti]||[])if(a.p>=.02&&SYMTOK.test(a.t)&&a.t!==row[o.ti])base.push({c:TOKCH[a.t]||a.t,p:a.p,tok:a.t});return base}
 function mkGlyphs(row,extra,off,alts){const ids=new Map();return SeqCore.toGlyphs(row).map(o=>{let fid;if(o.fid){if(!ids.has(o.fid))ids.set(o.fid,++FID);fid=ids.get(o.fid)}
- const g=newG(candidates(o,row,off||0,alts),Object.assign({sup:o.sup===2?2:!!o.sup,sl:!!o.sl,fp:o.fp,fid,pfid:o.pfid?ids.get(o.pfid):undefined,pfp:o.pfp,br:o.br,cover:o.cover||0,wb:!!o.wb,mul:!!o.mul,fresh:false},extra&&extra()));if(o.ti!==undefined)g.ti=(off||0)+o.ti;if(o.si!==undefined)g.si=(off||0)+o.si;return g})}
+ const g=newG(candidates(o,row,off||0,alts),Object.assign({sup:o.sup===2?2:!!o.sup,sub:!!o.sub,sl:!!o.sl,fp:o.fp,fid,pfid:o.pfid?ids.get(o.pfid):undefined,pfp:o.pfp,br:o.br,cover:o.cover||0,wb:!!o.wb,mul:!!o.mul,fresh:false},extra&&extra()));if(o.ti!==undefined)g.ti=(off||0)+o.ti;if(o.si!==undefined)g.si=(off||0)+o.si;return g})}
 function placeRow(L,gs,x0,base,F){L.syms=gs;L.x0=x0;L.base=base;L.F=F;layout(L);
  for(const g of gs){g.x=g.tx;g.y=g.ty+10;g.sz=g.tsz;g.a=0;g.ta=1;if(ch(g)=='√')g.vx=g.tx+.56*g.tsz}updateAns(L)}
 function applyReading(L,tokens,alts){{const n=EditCore.normalise(tokens,alts||tokens.alts);tokens=n.toks;alts=n.alts}   // one spelling: every edit is then a plain splice
@@ -501,8 +504,21 @@ function symsToToks(L){const conv=A=>{const out=[];let k=0;
    out.push(GLYPH_TOK[c]||c);k++}
   return out};
  try{return conv(seqs(L)[0])}catch(e){return null}}
+/* "x → a" written under a "lim" can start a line of its own: a line with an arrow goes back to the line just above it. */
+function joinLimits(){for(const B of lines.slice()){if(B.kidOf||!B.ink.length||!B.ink.some(t=>!t.read)||!lines.includes(B)||!CalcInk.arrows(B.ink).length)continue;
+ const b=inkBox(B.ink),A=lines.find(A=>{if(A===B||A.kidOf||!A.ink.length||A.stale)return false;const a=inkBox(A.ink),gap=b.y0-a.y1;return gap>-.5*(b.y1-b.y0)&&gap<b.y1-b.y0&&b.x0<a.x1&&b.x1>a.x0});
+ if(!A)continue;A.ink.push(...B.ink);B.ink=[];dropReading(B);lines.splice(lines.indexOf(B),1);A.sk=null}}
+/* Integrals and limits (calc-ink.js): the model has no sign for them, so the line's parts are found by their shape and place and read one by one.
+ * Only for new writing around what is there; writing over a character is left to the editor below. null when the line is not calculus. */
+async function calcRead(L){if(L.stale||!L.ink.some(t=>!t.read))return null;
+ const old=L.ink.filter(t=>t.read).map(bb);if(L.ink.some(t=>{if(t.read)return false;const b=bb(t);return old.some(o=>ovl(b,o)>.5&&ovl(o,b)>.3)}))return null;
+ const plan=CalcInk.plan(L.ink);return plan?CalcInk.read(L.ink,plan,seqRun):null}
 async function doRecognizeSeq(){
+ joinLimits();
  for(const L of lines.slice()){if(L.kidOf||!L.ink.length||!lines.includes(L))continue;
+  if(L.ink.some(t=>!t.read)){const snap=L.ink.slice();let toks=null;try{toks=await calcRead(L)}catch(e){console.error(e)}
+   if(!lines.includes(L)||L.ink.length!==snap.length||L.ink.some((t,i)=>t!==snap[i]))continue;
+   if(toks){applyReading(L,toks);snap.forEach(t=>{t.read=true;delete t.ctx});L.sk=inkKey(L.ink);continue}}
   if(!L.seq&&L.syms.length&&L.ink.every(t=>!t.read)){const t=symsToToks(L);if(t&&t.length){L.place={x0:L.x0,base:L.base,F:L.F};const ink=L.ink;L.ink=[];applyReading(L,t);L.ink=ink;L.stale=true}}   // writing on a typed line edits its reading
   if(L.seq&&L.ink.some(t=>!t.read)){let ok=false;try{ok=await seqEdit(L)}catch(e){console.error(e)}if(ok)continue}
   if(L.stale&&L.seq&&L.ink.every(t=>t.read))continue;   // a stale line is never read again from its handwriting (seqErase)
@@ -659,8 +675,8 @@ function drop(d){if(d.y>SH-70){if(!d.fromMem)memAdd(d.text);return}const [x,y]=t
 let HIST=Store.cleanHistory(Store.loadArray(localStorage,'inkhist'));
 const histPersist=()=>{Store.save(localStorage,'inkhist',HIST)};
 const SUP='⁰¹²³⁴⁵⁶⁷⁸⁹';
-function strSeq(L,A){let o='',run='',inSup=false,l2=false;const flush=()=>{if(l2){run+=')';l2=false}if(!run)return;o+=/^[0-9]+$/.test(run)?[...run].map(c=>SUP[c]).join(''):'^('+run+')';run=''};
- A.forEach(g=>{const c=ch(g);if(g.sup){inSup=true;if(g.sup>1&&!l2){run+='^(';l2=true}if(!(g.sup>1)&&l2){run+=')';l2=false}run+=g.sl?'/':c;return}if(inSup){flush();inSup=false}
+function strSeq(L,A){let o='',run='',inSup=false,l2=false,inSub=false;const flush=()=>{if(l2){run+=')';l2=false}if(!run)return;o+=/^[0-9]+$/.test(run)?[...run].map(c=>SUP[c]).join(''):'^('+run+')';run=''};
+ A.forEach(g=>{const c=ch(g);if(g.sub){if(!inSub){if(inSup){flush();inSup=false}o+='_';inSub=true}o+=c;return}inSub=false;if(g.sup){inSup=true;if(g.sup>1&&!l2){run+='^(';l2=true}if(!(g.sup>1)&&l2){run+=')';l2=false}run+=g.sl?'/':c;return}if(inSup){flush();inSup=false}
   if(c=='§')o+='('+strSeq(L,partsOf(L,g,'n'))+')/('+strSeq(L,partsOf(L,g,'d'))+')';else o+=c=='*'?'×':c=='/'?'÷':c});flush();return o}
 const textOf=L=>strSeq(L,seqs(L)[0]).replace(/=+$/,'').trim();
 const serial=L=>L.syms.map(g=>({c:ch(g),sup:g.sup>1?2:g.sup?1:0,fp:g.fp||'',fid:g.fid||'',cover:g.cover||0,pfid:g.pfid||'',pfp:g.pfp||'',br:g.br||''}));

@@ -250,7 +250,8 @@ const Calculator = (() => {
   const FUSED = {'\\left(': ['\\left', '('], '\\left[': ['\\left', '('], '\\right)': ['\\right', ')'], '\\right]': ['\\right', ')']};   // the model's fused bracket tokens
 
   /* ---------- calculus, as it is read from the ink (calc-ink.js for the signs, the model for the rest) ----------
-   *   \\int [_ {a}] [^ {b}] {f} d x      \\lim _ {x \\to a} {f}      \\frac {d} {d x} f      -> a call to calculus.js, or null when not one of these */
+   *   \\int [_ {a}] [^ {b}] f d x      \\lim _ {x \\to a} f      \\frac {d} {d x} f      -> a call to calculus.js, or null when not one of these
+   * (braces around f are not needed: the reading is kept in one spelling, without braces that group nothing) */
   function calculusParts(tokens) {
     const t = tokens.slice(); while (t.length && t[t.length - 1] === '=') t.pop();
     let i = 0;
@@ -267,14 +268,14 @@ const Calculator = (() => {
       i = 1; let lo = null, hi = null;
       if (t[i] === '_') { i++; lo = group(); if (!lo) return null; }
       if (t[i] === '^') { i++; hi = group(); if (!hi) return null; }
-      const f = group(); if (!f || t[i] !== 'd' || !variable(t[i + 1]) || t.length !== i + 2) return null;
-      const g = inX(f, t[i + 1]); return g && {kind: 'integral', f: g, lo, hi, v: t[i + 1]};
+      const n = t.length; if (n < i + 2 || t[n - 2] !== 'd' || !variable(t[n - 1])) return null;
+      const g = inX(n === i + 2 ? ['1'] : t.slice(i, n - 2), t[n - 1]); return g && {kind: 'integral', f: g, lo, hi, v: t[n - 1]};
     }
     if (t[0] === '\\lim') {
       i = 1; if (t[i++] !== '_') return null;
       const sub = group(); if (!sub || !variable(sub[0]) || sub[1] !== '\\to' || sub.length < 3) return null;
-      const f = i < t.length && t[i] === '{' ? group() : null; if (!f || i !== t.length) return null;
-      const g = inX(f, sub[0]); return g && {kind: 'limit', f: g, at: sub.slice(2)};
+      if (i >= t.length) return null;
+      const g = inX(t.slice(i), sub[0]); return g && {kind: 'limit', f: g, at: sub.slice(2), v: sub[0]};
     }
     if (t[0] === '\\frac') {
       i = 1; const top = group(), bottom = top && group();
