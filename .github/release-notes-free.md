@@ -1,15 +1,15 @@
 **Non-commercial use only.** Free to download and share, never to sell (code: PolyForm Noncommercial 1.0.0; trained model: CC BY-NC-SA 4.0).
 
-**Mikajy Atlas 6.8** — updates 6.4, 6.5, 6.6 and 6.7 in place: tap *Get Mikajy Atlas 6.8* in the menu, your history and settings stay. On 6.3 or older (including any *Mikajy Free*), the app cannot update itself: export your history, uninstall the old app, then install this APK (6.4 changed the signing key).
+**Mikajy Atlas 6.9** — updates 6.4 to 6.8 in place: tap *Get Mikajy Atlas 6.9* in the menu, your history and settings stay. On 6.3 or older (including any *Mikajy Free*), the app cannot update itself: export your history, uninstall the old app, then install this APK (6.4 changed the signing key).
 
-## What changed since 6.7
+## What changed since 6.8
+
+**Added**
+- **Fast ink**, on by default (menu → App): the line you are writing is drawn as soon as the pen moves, with a short predicted tip. Turn it off if the ink flickers or overshoots.
 
 **Fixed**
-- **Answers follow what you wrote.** A calculation is computed from the structure that was read (what is under a root, in an exponent, in a fraction). `√(2²)³` is 8 (it said 2√3), `√9!` is 6, and `|−3|`, `arcsin 1`, `arctan 1` now have answers.
-- **Exact answers keep every digit:** `2^34 = 17179869184` (it showed ≈17179869180). Very large approximations are written `≈1.43×10⁴⁵`, not `1.43e+45`.
-- **Writing into a root, a power or a fraction lands where you wrote it.** An `=` or `+7` written after a root stays outside it, a number written in front of a root multiplies it, a small raised character is an exponent, drawing a root's bar further takes in what it covers, and a bar drawn under a number makes it a numerator.
-- **Erasing:** erasing the base of a power keeps its exponent as plain writing; a straight line through symbols strikes them out.
-- **Writing on a line reopened from history** edits it instead of replacing it. Numbers dropped into (or dragged out of) a calculation stay changed.
+- `log 10³`, `ln x²` and `sin x²` are read as the function of the power (`log 10³` is `3`, not `1`).
+- A calculation reopened from history answers as it did when written. Entries saved by 6.8 or older keep only their glyphs, so some of them still do not.
 
 Full list: `CHANGELOG.md`.
 
