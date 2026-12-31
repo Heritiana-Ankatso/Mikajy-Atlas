@@ -261,7 +261,7 @@ const SeqCore = (() => {
     const sizes = raw.map(p => { const xs = p.map(q => q[0]), ys = p.map(q => q[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); }).sort((a, b) => a - b);
     const unit = Math.max(sizes[sizes.length >> 1] || 0, 4);       // the size of an ordinary character, whatever the zoom
     return raw.map(p => {
-      const o = smooth(smooth(dehook(dehook(p, unit).slice().reverse(), unit).reverse()));
+      const o = smooth(dehook(dehook(p, unit).slice().reverse(), unit).reverse());
       return o.map((q, i) => [q[0], q[1], i === 0 ? p[0][2] || 0 : i === o.length - 1 ? p[p.length - 1][2] || 0 : q[2] || 0]);
     });
   }

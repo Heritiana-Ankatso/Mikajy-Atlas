@@ -23,9 +23,9 @@ and versions follow `MAJOR.MINOR` (the Android `versionName`).
 ### Changed
 - **Fewer misreads of finger writing.** Before the recogniser sees a stroke, the small hook a finger makes when it lands or lifts is cut and its
   tremble is evened out (the ink on screen is not touched). When the reading holds a doubtful symbol, two readings are followed and the likelier one
-  is kept. Measured on 1,000 MathWriting test expressions (stylus ink, never trained on): 52.8 % → 53.2 % read exactly, token error 10.0 % → 9.7 %.
-  On the same ink with simulated finger tremble and hooks: 39.5 % → 44.7 %, token error 14.0 % → 11.6 %. The simulation is our own, so the gain on
-  real finger writing is still to be measured. A reading takes about 1.8 times as long as before (desktop measurement).
+  is kept. Measured on 1,000 MathWriting test expressions (stylus ink, never trained on): 52.8 % → 53.4 % read exactly, token error 10.0 % → 9.7 %.
+  On the same ink with simulated finger tremble and hooks: 39.5 % → 44.5 %, token error 14.0 % → 11.7 %. The simulation is our own, so the gain on
+  real finger writing is still to be measured. A reading takes about 1.8 to 2 times as long as before (desktop measurement).
 
 ## [6.8] - 2026-11-17
 
