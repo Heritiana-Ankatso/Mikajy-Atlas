@@ -5,6 +5,10 @@ and versions follow `MAJOR.MINOR` (the Android `versionName`).
 
 ## [Unreleased]
 
+## [6.10] - 2026-12-31
+
+Updates 6.9 in place from the app. `versionCode` 26.
+
 ### Added
 - **Calculus by hand.** `∫ … dx` with or without bounds, `lim` with `x→a` written under it, and `d/dx` are read from handwriting and answered.
   The model has no sign for `∫`, `→` or `∞`, so these are found by shape (`web/calc-ink.js`, two small networks in `web/calc-ink-research.js`,
