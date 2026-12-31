@@ -79,17 +79,24 @@ solutions, are refused. An equation that is true everywhere *except* at excluded
 calculations use a finite real-number domain. Division by zero, invalid roots/logarithms,
 `0^0` and undefined trigonometric values are rejected.
 
+**SymPy, on demand:** what the built-in engines cannot do (harder equations such as `e^(2x)−3e^x+2=0` or `cos 2x = cos x`, more
+differential equations) goes to SymPy, running offline in a worker (Pyodide). It loads the first time it is needed, which takes a few
+seconds (`= ...` shows meanwhile); its answers are checked numerically like the others. Real domain only.
+
+**Factorise, expand, simplify:** an expression in `x` followed by `=` is rewritten (`x²−5x+6=` → `(x−3)(x−2)`, `(x+1)²=` → `x²+2x+1`,
+`(x²−4)/(x−2)=` → `x+2, x≠2`). It is shown only when it says something new and matches the original's value and domain.
+
 **Calculus, by hand:** write `∫ … dx` (with or without bounds), `lim` with `x→a` under it, or `d/dx` in front of an expression, and the answer
 appears (`∫₀¹ x² dx = 1/3`, `∫ 2t dt = t²+C`, `lim x→0 sin x / x = 1`). The variable may be `x`, `t` or another letter. An integral needs its `dx`.
 The stroke model has no `∫`, `→` or `∞`, so `web/calc-ink.js` finds those by their shape and place and the model reads each part (bounds,
 integrand, point, body) on its own. Answers run through the bundled Nerdamer CAS in `web/calculus.js` and are shown only when an independent
-numeric check of your expression agrees. Refused as `unsupported`: improper integrals (a bound at `∞`), limits that are infinite or do not exist,
-and integrals the CAS cannot do. On real stylus ink it had never seen (MathWriting test split, a small sample) a whole integral was read exactly
+numeric check of your expression agrees. Improper integrals (a bound at `∞`) and infinite limits are answered;
+integrals that do not converge, limits that do not exist and integrals the CAS cannot do are refused. On real stylus ink it had never seen (MathWriting test split, a small sample) a whole integral was read exactly
 10 times in 22 and a whole limit 10 times in 37: check the reading before trusting the answer.
 **Symbolic first:** exact closed forms (`2√2`, `√2/2`, `±√2`) lead and the decimal follows; `True`/`False` for statements about constants;
 periodic equations as `x = nπ, n ∈ ℤ`.
 
-**Removed:** infinite series, symbolic factorisation, unconstrained root scanning and
+**Removed:** infinite series, unconstrained root scanning and
 unverified non-polynomial equation-solving. Their former numerical heuristics were not sound.
 Legacy recogniser glyph classes for these operations are filtered out; their syntax is
 not supported. We prefer **unsupported** to a convincing but invalid answer.
@@ -134,6 +141,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together
 ```bash
 npm test                 # node --test tests/*.test.cjs   (no dependencies)
 npm run check:build      # builds the offline page; CSP / no-eval / model-sync / syntax checks
+                         # the first build downloads the pinned SymPy runtime (needs the network once)
+node --test tests/sympy_engine.cjs   # the shipped SymPy worker, after a build
 npm run test:browser     # needs: pip install playwright && playwright install chromium
 npm run test:java        # update parser with -Werror (JDK + one pinned download)
 MIKAJY_UNSIGNED_ONLY=1 ./build_apk.sh   # unsigned, non-installable verification APK

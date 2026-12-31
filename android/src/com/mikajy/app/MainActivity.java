@@ -19,6 +19,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -31,6 +32,10 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -46,6 +51,9 @@ public class MainActivity extends Activity {
   private static final int MAX_TEXT_CHARS = 256 * 1024;
   private static final int MAX_BASE64_CHARS = 8 * 1024 * 1024;
   private static final int MAX_PNG_BYTES = 6 * 1024 * 1024;
+  private static final List<String> MATH_ASSETS = Arrays.asList(
+      "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json", "sympy.zip", "mpmath.zip");
+  private static final int ASSET_CHUNK = 768 * 1024;
   private static final byte[] PNG_MAGIC = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
 
   private WebView web;
@@ -77,6 +85,36 @@ public class MainActivity extends Activity {
 
   /** Methods exposed to the (local, trusted) page. Each one validates its input. */
   public class Bridge {
+    private String assetName;
+    private byte[] assetBytes;
+
+    /**
+     * A piece, in base64, of one of the SymPy runtime files packed in the APK, starting at byte `offset`; "" past the end.
+     * The page's worker has no network and cannot read assets itself. Only the named files can be read.
+     */
+    @JavascriptInterface public synchronized String mathAsset(String name, int offset) {
+      if (name == null || !MATH_ASSETS.contains(name) || offset < 0) return "";
+      if (!name.equals(assetName)) {
+        try (InputStream in = getAssets().open("sympy/" + name)) {
+          ByteArrayOutputStream all = new ByteArrayOutputStream();
+          byte[] buffer = new byte[64 * 1024];
+          int n;
+          while ((n = in.read(buffer)) > 0) all.write(buffer, 0, n);
+          assetBytes = all.toByteArray();
+          assetName = name;
+        } catch (IOException e) {
+          Log.e(TAG, "Missing math asset", e);
+          return "";
+        }
+      }
+      if (offset >= assetBytes.length) {
+        assetBytes = null;
+        assetName = null;
+        return "";
+      }
+      return Base64.encodeToString(assetBytes, offset, Math.min(ASSET_CHUNK, assetBytes.length - offset), Base64.NO_WRAP);
+    }
+
     @JavascriptInterface public void copy(final String text) {
       if (text == null || text.length() > MAX_TEXT_CHARS) return;
       runOnUiThread(new Runnable() { @Override public void run() {
@@ -218,6 +256,13 @@ public class MainActivity extends Activity {
 
     web = new WebView(this);
     web.setBackgroundColor(Color.BLACK);
+    // Fast ink: deliver the pen's movements as they happen, not once per screen refresh.
+    web.setOnTouchListener(new View.OnTouchListener() {
+      @Override public boolean onTouch(View view, MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) view.requestUnbufferedDispatch(event);
+        return false;   // the page still receives the touch
+      }
+    });
     getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
     setContentView(web);
 

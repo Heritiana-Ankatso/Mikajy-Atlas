@@ -24,6 +24,8 @@ jobs:
         run: node --test tests/*.test.cjs
       - name: Build the offline page and check CSP / no-eval / syntax
         run: python3 tests/build_check.py
+      - name: SymPy worker (the shipped source, eval forbidden, no network)
+        run: node --test tests/sympy_engine.cjs
       - name: Install browser-test dependencies
         run: |
           python3 -m pip install playwright
@@ -32,8 +34,12 @@ jobs:
         run: python3 tests/browser_smoke.py
       - name: Drawn-stroke end-to-end test (recogniser, exponents, answer)
         run: python3 tests/browser_strokes.py
+      - name: SymPy in Chromium (CSP allows its WebAssembly, offline, answers checked)
+        run: python3 tests/browser_sympy.py
       - name: Update UI test (mocked Android bridge)
         run: python3 tests/browser_updates.py
+      - name: Fast ink (own layer while writing, same stored ink, setting; prints draw cost)
+        run: python3 tests/browser_fastink.py
       - name: Browser test (unlimited board, pan and zoom)
         run: python3 tests/browser_canvas.py
       - name: Sequence recogniser end to end (worker model, late strokes re-read the line)

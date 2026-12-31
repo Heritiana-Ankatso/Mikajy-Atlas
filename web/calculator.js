@@ -11,6 +11,7 @@ const Calculator = (() => {
   const SeqC = typeof module !== 'undefined' && module.exports ? require('./seq-core.js') : SeqCore;
   const Linalg = typeof module !== 'undefined' && module.exports ? require('./linalg-core.js') : LinalgCore;
   const I18 = typeof module !== 'undefined' && module.exports ? require('./i18n.js') : I18n;
+  const Sym = typeof module !== 'undefined' && module.exports ? require('./sym-core.js') : SymCore;
   const textPiece = s => ({s: String(s)});
   const textOf = pieces => pieces.map(p => p.tex ? p.text : p.m ? '[' + p.m.rows.map(row => row.map(cell => textOf(cell)).join(' ')).join('; ') + ']' : p.s === undefined ? p.f.join('/') : p.sup ? '^' + (p.s.length > 1 ? '(' + p.s + ')' : p.s) : p.s).join('').replace(/⁄/g, '/');
   const niceNumber = v => {
@@ -166,6 +167,16 @@ const Calculator = (() => {
     if (settings.mode === 'demand' && !explicit) return null;
     try {
       if (relIdx >= 0) return relation(tokens, relIdx, {...settings, domain: 'real'}, W);   // an order exists on the reals only, whatever the numbers setting
+      // "x² - 5x + 6 =" asks for another way of writing it, not for a number
+      const bare = tokens[tokens.length - 1] === '=' ? tokens.slice(0, -1) : tokens;
+      if ((trailingEquals || bare !== tokens) && settings.domain !== 'complex' && bare.includes('x') && !bare.includes('=')) {
+        const other = Calc.rewrite(bare, settings);
+        if (other) {
+          const excluded = other.excluded.flatMap((q, i) => [textPiece(i ? ', x≠' : ',  x≠'), ...numberPieces({value: Number(q.n) / Number(q.d), rational: q}, 'frac')]);
+          return asResponse([...typeset(other.text), ...excluded], undefined);
+        }
+        if (bare !== tokens) return null;                                    // nothing new to say: stay silent
+      }
       if (eqIndex >= 0) {
         if (tokens.indexOf('=', eqIndex + 1) >= 0) return null;
         const left = tokens.slice(0, eqIndex), right = tokens.slice(eqIndex + 1);
@@ -240,8 +251,34 @@ const Calculator = (() => {
     } catch (error) {
       if (!(error instanceof Core.MathError)) throw error;
       if (error.code === 'syntax' || !explicit) return null;
-      return asResponse([textPiece('= ' + W(error.code === 'undefined' ? 'undefined' : 'unsupported'))], undefined);
+      const response = asResponse([textPiece('= ' + W(error.code === 'undefined' ? 'undefined' : 'unsupported'))], undefined);
+      // an equation in x that the engines here cannot solve may be one SymPy can: the page asks it and checks the answer
+      if (error.code === 'unsupported' && eqIndex >= 0 && tokens.includes('x')) {
+        const request = Sym.request('solve', {l: tokens.slice(0, eqIndex), r: tokens.slice(eqIndex + 1)}, settings);
+        if (request) return {...response, cas: request};
+      }
+      return response;
     }
+  }
+
+  /** SymPy's answer to a request, checked and written like the other answers; null when it does not pass. */
+  function fromSymPy(request, answer, settings = {}) {
+    const result = Sym.verify(request, answer);
+    if (!result) return null;
+    const format = settings.fmt || 'dec';
+    if (result.kind === 'none') return asResponse([textPiece('S=∅')], undefined);
+    if (result.kind === 'roots' || result.kind === 'periodic') {
+      const pieces = [textPiece('x=')];
+      result.roots.forEach((r, i) => {
+        if (i) pieces.push(textPiece(', '));
+        if (result.kind === 'roots' && (format === 'dec' || r.text.length > 48)) pieces.push(...numberPieces({value: r.value, rational: null}, 'dec'));
+        else pieces.push(...typeset(r.text));
+      });
+      if (result.kind === 'periodic') pieces.push(textPiece(',  n∈ℤ'));
+      return asResponse(pieces, result.kind === 'roots' ? result.roots[0].value : undefined);
+    }
+    const named = /^([a-zA-Z]\w*=)/.test(result.text);
+    return asResponse([...(named || settings.trailingEquals ? [] : [textPiece('=')]), ...(named ? typesetEq(result.text) : typeset(result.text))], result.value);
   }
 
   /** What the recogniser's LaTeX means beyond plain arithmetic: user functions (f(x) = ..., f(3)), probability (X ~ B(n, p), P(X = 2)), differential
@@ -286,6 +323,7 @@ const Calculator = (() => {
   }
   /** pieces for a value the CAS returned: an exact fraction stays one, otherwise its closed form; ≈ when the CAS only found a number, or in decimal mode */
   function calcValue(r, settings) {
+    if (r.text === '∞' || r.text === '-∞') return [textPiece(r.text)];
     if (/\d\.\d/.test(r.text)) return [textPiece('≈' + niceNumber(r.value))];
     const m = /^(-?\d{1,15})(?:\/(\d{1,15}))?$/.exec(r.text);
     if (m) return numberPieces({value: r.value, rational: {n: BigInt(m[1]), d: BigInt(m[2] || 1)}}, settings.fmt || 'dec');
@@ -307,27 +345,27 @@ const Calculator = (() => {
       return closed ? typeset(closed) : null;
     } catch (_) { return null; }
   }
+  const infinite = u => ({'\\infty': 'inf', '+ \\infty': 'inf', '- \\infty': '-inf'})[u.join(' ')];
   function calculus(c, settings, st) {
     const math = u => SeqC.toMathTokens(Board.expand(u, st), {});
     const eq = [textPiece('=')], named = text => c.v === 'x' ? text : text.replace(/\bx\b/g, c.v);   // the answer is in the variable that was written
     if (c.kind === 'derivative') return asResponse([...eq, ...typeset(named(Calc.derivative(math(c.f), settings).text))], undefined);
     if (c.kind === 'limit') {
-      const at = c.at.join(' ');
-      const point = at === '\\infty' || at === '+ \\infty' ? 'inf' : at === '- \\infty' ? '-inf' : math(c.at);
-      const r = Calc.limit(math(c.f), point, settings);
-      return asResponse([...eq, ...calcValue(r, settings)], r.value);
+      const r = Calc.limit(math(c.f), infinite(c.at) || math(c.at), settings);
+      return asResponse([...eq, ...calcValue(r, settings)], Number.isFinite(r.value) ? r.value : undefined);
     }
     if (!c.lo && !c.hi) {                                                          // an antiderivative: "…+C"
       const text = Calc.antiderivative(math(c.f), settings).text;
       return asResponse([...eq, ...typeset(named(text.slice(0, -2))), textPiece('+C')], undefined);
     }
-    if (!c.lo || !c.hi || c.lo.includes('\\infty') || c.hi.includes('\\infty')) throw Object.assign(new Error('bounds'), {code: 'unsupported'});
-    const value = u => { const r = Core.evaluate(math(u), {...settings, angle: 'rad'}); return r.value; };
+    if (!c.lo || !c.hi) throw Object.assign(new Error('bounds'), {code: 'unsupported'});
+    const value = u => infinite(u) ? (infinite(u) === 'inf' ? Infinity : -Infinity) : Core.evaluate(math(u), {...settings, angle: 'rad'}).value;
+    const bound = u => infinite(u) || math(u);
     const lo = value(c.lo), hi = value(c.hi);
     if (lo === hi) return asResponse([...eq, textPiece('0')], 0);
     const flip = lo > hi;                                                          // ∫ from b to a is minus ∫ from a to b
-    const r = Calc.definite(math(c.f), math(flip ? c.hi : c.lo), math(flip ? c.lo : c.hi), settings);
-    const exact = exactDefinite(math(c.f), math(c.lo), math(c.hi), flip ? -r.value : r.value, settings);
+    const r = Calc.definite(math(c.f), bound(flip ? c.hi : c.lo), bound(flip ? c.lo : c.hi), settings);
+    const exact = Number.isFinite(lo) && Number.isFinite(hi) && exactDefinite(math(c.f), math(c.lo), math(c.hi), flip ? -r.value : r.value, settings);
     if (exact) return asResponse([...eq, ...exact], flip ? -r.value : r.value);
     if (!flip) return asResponse([...eq, ...calcValue(r, settings)], r.value);
     const text = r.text.startsWith('-') ? r.text.slice(1) : /^[\w./]+$/.test(r.text) ? '-' + r.text : '-(' + r.text + ')';
@@ -342,7 +380,11 @@ const Calculator = (() => {
     const fail = error => {
       const code = error && error.code;
       if (!code || code === 'syntax' || !explicit) return null;
-      return asResponse([textPiece('= ' + W(code === 'undefined' ? 'undefined' : 'unsupported'))], undefined);
+      const response = asResponse([textPiece('= ' + W(code === 'undefined' ? 'undefined' : 'unsupported'))], undefined);
+      if (code === 'unsupported' && Ode.applies(tokens)) {            // a differential equation beyond OdeCore: ask SymPy
+        try { return {...response, cas: Sym.odeRequest(Ode.parse(Ode.prepare(tokens)))}; } catch (_) { /* not readable as one */ }
+      }
+      return response;
     };
     const eq = [...(!trailingEquals && tokens[tokens.length - 1] !== '=' ? [textPiece('=')] : [])];
     try {
@@ -395,6 +437,6 @@ const Calculator = (() => {
       }
     } catch (error) { return fail(error); }
   }
-  return Object.freeze({compute, computeLatex, numberPieces});
+  return Object.freeze({compute, computeLatex, fromSymPy, numberPieces});
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Calculator;

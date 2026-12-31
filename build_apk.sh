@@ -52,7 +52,7 @@ grep -q "^package: name='com.mikajy.app.free'" <<<"$badging" || { echo "Unexpect
 extra_permissions="$(grep "uses-permission" <<<"$badging" | grep -v -e "android.permission.INTERNET" -e "android.permission.REQUEST_INSTALL_PACKAGES" || true)"
 if [[ -n "$extra_permissions" ]]; then echo "The app may only request INTERNET and REQUEST_INSTALL_PACKAGES" >&2; exit 1; fi
 listing="$(unzip -l out/aligned.apk)"   # captured first: `grep -q` in a pipe would SIGPIPE unzip under pipefail
-for entry in assets/index.html classes.dex AndroidManifest.xml; do
+for entry in assets/index.html assets/sympy/sympy.zip assets/sympy/pyodide.asm.wasm classes.dex AndroidManifest.xml; do
   grep -q "$entry" <<<"$listing" || { echo "$entry missing from APK" >&2; exit 1; }
 done
 

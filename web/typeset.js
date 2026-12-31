@@ -71,7 +71,7 @@ const Typeset = (() => {
   const isRatConst = n => { n = strip(n); return n.k === 'num' || (n.k === 'bin' && n.o === '/' && strip(n.a).k === 'num' && strip(n.b).k === 'num'); };
 
   function tex(n, prec = 0) {                                                    // prec: 0 sum, 1 product, 2 power base
-    n = n.k === 'group' ? n.a : n;
+    n = strip(n);                                                                // ((x+1)) is x+1
     switch (n.k) {
       case 'num': return digits(n.v);
       case 'id': return n.v === 'pi' ? ['\\pi'] : n.v === 'e' ? ['e'] : n.v === 'i' ? ['i'] : [...n.v.replace(/_/g, '')];

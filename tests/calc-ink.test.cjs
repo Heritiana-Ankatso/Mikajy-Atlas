@@ -66,9 +66,13 @@ test('calculus readings are answered, and survive the one spelling every reading
   assert.strictEqual(answer('\\lim _ { n \\to + \\infty } { \\left ( 1 + \\frac { 1 } { n } \\right ) } ^ { n }'), '=e');
   assert.strictEqual(answer('\\frac { d } { d x } { x } ^ { 3 }'), '=3·x^2');
   assert.strictEqual(answer('\\frac { d } { d t } { e } ^ { 2 t }'), '=2·e^(2·t)');
+  // improper integrals and infinite limits, in both directions
+  assert.strictEqual(answer('\\int _ { 0 } ^ { \\infty } { e } ^ { - x } d x'), '=1');
+  assert.strictEqual(answer('\\int _ { \\infty } ^ { 0 } { e } ^ { - x } d x'), '=-1');
+  assert.strictEqual(answer('\\lim _ { x \\to 0 } \\frac { 1 } { { x } ^ { 2 } }'), '=∞');
+  assert.strictEqual(answer('\\lim _ { x \\to - \\infty } x'), '=-∞');
   // refused, never guessed
-  assert.strictEqual(answer('\\int _ { 0 } ^ { \\infty } { e } ^ { - x } d x'), '= unsupported');
   assert.strictEqual(answer('\\int _ { - 1 } ^ { 1 } \\frac { 1 } { x } d x'), '= unsupported');
-  assert.strictEqual(answer('\\lim _ { x \\to 0 } \\frac { 1 } { { x } ^ { 2 } }'), '= unsupported');
+  assert.strictEqual(answer('\\lim _ { x \\to 0 } \\frac { 1 } { x }'), '= unsupported');
   assert.strictEqual(answer('\\int _ { 0 } ^ { 1 } x'), null);      // still being written
 });
