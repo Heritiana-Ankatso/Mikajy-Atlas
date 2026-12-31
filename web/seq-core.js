@@ -74,16 +74,20 @@ const SeqCore = (() => {
   }
 
   /* ---- Linear algebra ------------------------------------------------------------------------- */
+  /** dot product of x[a..a+n] and w[b..b+n], four terms a turn: this is where the recogniser spends its time */
+  function dot(x, a, w, b, n) {
+    let p = 0, q = 0, r = 0, s = 0, k = 0;
+    for (; k + 3 < n; k += 4) { p += x[a + k] * w[b + k]; q += x[a + k + 1] * w[b + k + 1]; r += x[a + k + 2] * w[b + k + 2]; s += x[a + k + 3] * w[b + k + 3]; }
+    for (; k < n; k++) p += x[a + k] * w[b + k];
+    return p + q + (r + s);
+  }
   /** y[n,out] = x[n,in] @ w[out,in]^T + b */
   function linear(x, n, inD, w, b, outD) {
     const y = new Float32Array(n * outD);
     for (let i = 0; i < n; i++) {
       const xo = i * inD, yo = i * outD;
       for (let o = 0; o < outD; o++) {
-        let s = b ? b[o] : 0;
-        const wo = o * inD;
-        for (let k = 0; k < inD; k++) s += x[xo + k] * w[wo + k];
-        y[yo + o] = s;
+        y[yo + o] = (b ? b[o] : 0) + dot(x, xo, w, o * inD, inD);
       }
     }
     return y;
@@ -171,60 +175,112 @@ const SeqCore = (() => {
     return {S, cross};
   }
 
-  /** Greedy decode. Returns the token strings (without bos/eos). `maxLen` caps runaway output. */
-  function decode(M, E, maxLen = 120, alts) {
-    const {W, cfg, vocab} = M, d = cfg.d, h = d / 32, ff = cfg.ff, V = vocab.length, L = cfg.layers;
-    const selfK = Array.from({length: L}, () => new Float32Array(maxLen * d)), selfV = Array.from({length: L}, () => new Float32Array(maxLen * d));
-    const out = [];
-    let tok = M.bos;
-    for (let t = 0; t < maxLen; t++) {
-      let x = new Float32Array(d);
-      for (let c = 0; c < d; c++) x[c] = W['emb.weight'][tok * d + c] + W['pos.weight'][t * d + c];
-      for (let l = 0; l < L; l++) {
-        const p = `dec.${l}.`;
-        let n = layerNorm(x, 1, d, W[p + 'n1.weight'], W[p + 'n1.bias']);
-        const q = linear(n, 1, d, W[p + 'a1.q.weight'], W[p + 'a1.q.bias'], d), k = linear(n, 1, d, W[p + 'a1.k.weight'], W[p + 'a1.k.bias'], d), v = linear(n, 1, d, W[p + 'a1.v.weight'], W[p + 'a1.v.bias'], d);
-        selfK[l].set(k, t * d); selfV[l].set(v, t * d);
-        addTo(x, linear(attend(q, 1, selfK[l], selfV[l], t + 1, d, h, () => t + 1), 1, d, W[p + 'a1.o.weight'], W[p + 'a1.o.bias'], d));
-        n = layerNorm(x, 1, d, W[p + 'n2.weight'], W[p + 'n2.bias']);
-        const q2 = linear(n, 1, d, W[p + 'a2.q.weight'], W[p + 'a2.q.bias'], d);
-        addTo(x, linear(attend(q2, 1, E.cross[l].k, E.cross[l].v, E.S, d, h, () => E.S), 1, d, W[p + 'a2.o.weight'], W[p + 'a2.o.bias'], d));
-        n = layerNorm(x, 1, d, W[p + 'n3.weight'], W[p + 'n3.bias']);
-        const u = linear(n, 1, d, W[p + 'f1.weight'], W[p + 'f1.bias'], ff);
-        for (let i = 0; i < u.length; i++) u[i] = gelu(u[i]);
-        addTo(x, linear(u, 1, ff, W[p + 'f2.weight'], W[p + 'f2.bias'], d));
-      }
-      const z = layerNorm(x, 1, d, W['decn.weight'], W['decn.bias']);
-      let best = -1, bv = -Infinity;
-      const sc = alts ? new Float32Array(V) : null;
-      for (let o = 0; o < V; o++) {
-        let s = 0;
-        for (let c = 0; c < d; c++) s += z[c] * W['emb.weight'][o * d + c];
-        if (sc) sc[o] = s;
-        if (s > bv) { bv = s; best = o; }
-      }
-      if (best === M.eos) break;
-      if (alts) {                                                    // the runners-up at this position, with their probabilities (tap-to-correct)
-        let sum = 0; for (let o = 0; o < V; o++) sum += Math.exp(sc[o] - bv);
-        const order = Array.from(sc.keys()).filter(o => o !== M.eos && o !== M.bos && o !== best).sort((a, b) => sc[b] - sc[a]).slice(0, 4);
-        alts.push(order.map(o => ({t: vocab[o], p: Math.exp(sc[o] - bv) / sum})));
-      }
-      out.push(vocab[best]); tok = best;
+  /** One decoder step: token `tok` at position t, keys and values cached in K / V (one buffer per layer). -> log-probability of each next token. */
+  function step(M, E, tok, t, K, V) {
+    const {W, cfg, vocab} = M, d = cfg.d, h = d / 32, ff = cfg.ff, n0 = vocab.length;
+    const x = new Float32Array(d);
+    for (let c = 0; c < d; c++) x[c] = W['emb.weight'][tok * d + c] + W['pos.weight'][t * d + c];
+    for (let l = 0; l < cfg.layers; l++) {
+      const p = `dec.${l}.`;
+      let n = layerNorm(x, 1, d, W[p + 'n1.weight'], W[p + 'n1.bias']);
+      const q = linear(n, 1, d, W[p + 'a1.q.weight'], W[p + 'a1.q.bias'], d), k = linear(n, 1, d, W[p + 'a1.k.weight'], W[p + 'a1.k.bias'], d), v = linear(n, 1, d, W[p + 'a1.v.weight'], W[p + 'a1.v.bias'], d);
+      K[l].set(k, t * d); V[l].set(v, t * d);
+      addTo(x, linear(attend(q, 1, K[l], V[l], t + 1, d, h, () => t + 1), 1, d, W[p + 'a1.o.weight'], W[p + 'a1.o.bias'], d));
+      n = layerNorm(x, 1, d, W[p + 'n2.weight'], W[p + 'n2.bias']);
+      const q2 = linear(n, 1, d, W[p + 'a2.q.weight'], W[p + 'a2.q.bias'], d);
+      addTo(x, linear(attend(q2, 1, E.cross[l].k, E.cross[l].v, E.S, d, h, () => E.S), 1, d, W[p + 'a2.o.weight'], W[p + 'a2.o.bias'], d));
+      n = layerNorm(x, 1, d, W[p + 'n3.weight'], W[p + 'n3.bias']);
+      const u = linear(n, 1, d, W[p + 'f1.weight'], W[p + 'f1.bias'], ff);
+      for (let i = 0; i < u.length; i++) u[i] = gelu(u[i]);
+      addTo(x, linear(u, 1, ff, W[p + 'f2.weight'], W[p + 'f2.bias'], d));
     }
-    return out;
+    const z = layerNorm(x, 1, d, W['decn.weight'], W['decn.bias']), sc = new Float64Array(n0);
+    let mx = -Infinity;
+    for (let o = 0; o < n0; o++) { sc[o] = dot(z, 0, W['emb.weight'], o * d, d); if (sc[o] > mx) mx = sc[o]; }
+    let sum = 0; for (let o = 0; o < n0; o++) sum += Math.exp(sc[o] - mx);
+    const norm = mx + Math.log(sum);
+    for (let o = 0; o < n0; o++) sc[o] -= norm;
+    return sc;
   }
 
-  /** Strokes -> token list. Lines are separated by the '<nl>' token. */
+  /** Beam search keeping `width` readings (1 = greedy), ranked by mean log-probability. A "}" only closes an open "{" and a reading does not end
+   * with one still open. -> {t: tokens, a: runners-up at each position (tap-to-correct), worst: log-probability of its least certain token} */
+  function search(M, E, width, maxLen = 120) {
+    const {cfg, vocab} = M, d = cfg.d, open = vocab.indexOf('{'), close = vocab.indexOf('}');
+    const cache = () => Array.from({length: cfg.layers}, () => new Float32Array(maxLen * d));
+    const rank = b => b.lp / (b.t.length + 1);
+    let beams = [{tok: M.bos, t: [], a: [], lp: 0, worst: 0, depth: 0, K: cache(), V: cache()}];
+    const done = [];
+    for (let t = 0; t < maxLen && beams.length; t++) {
+      const cand = [];
+      for (const b of beams) {
+        const sc = step(M, E, b.tok, t, b.K, b.V);
+        const order = Array.from(sc.keys()).sort((i, j) => sc[j] - sc[i]).filter(o => o !== M.bos);
+        order.filter(o => !(o === close && !b.depth) && !(o === M.eos && b.depth)).slice(0, width).forEach(o => cand.push({b, o, sc, order, lp: b.lp + sc[o]}));
+      }
+      cand.sort((p, q) => q.lp - p.lp);
+      const next = [], used = new Set();
+      for (const {b, o, sc, order, lp} of cand) {
+        if (next.length >= width) break;
+        if (o === M.eos) { done.push({t: b.t, a: b.a, lp: b.lp + sc[o], worst: Math.min(b.worst, sc[o])}); if (width === 1) break; continue; }
+        const alts = order.filter(q => q !== M.eos && q !== o).slice(0, 4).map(q => ({t: vocab[q], p: Math.exp(sc[q])}));
+        const shared = used.has(b);                    // the first continuation of a reading takes over its cache, a second one copies it
+        used.add(b);
+        next.push({tok: o, t: b.t.concat(vocab[o]), a: b.a.concat([alts]), lp, worst: Math.min(b.worst, sc[o]), depth: b.depth + (o === open) - (o === close),
+          K: shared ? b.K.map(x => x.slice()) : b.K, V: shared ? b.V.map(x => x.slice()) : b.V});
+      }
+      beams = next;
+      if (done.length >= width && beams.length && Math.max(...done.map(rank)) >= rank(beams[0])) break;
+    }
+    const all = done.length ? done : beams;
+    all.sort((p, q) => rank(q) - rank(p));
+    return all.length ? {t: all[0].t, a: all[0].a, worst: all[0].worst} : {t: [], a: [], worst: -Infinity};
+  }
+
+  /** Greedy decode. Returns the token strings (without bos/eos). `maxLen` caps runaway output. */
+  const decode = (M, E, maxLen) => search(M, E, 1, maxLen).t;
+
+  /* ---- Ink clean-up ----------------------------------------------------------------------------
+   * A finger lands and lifts with a small hook and trembles on the way; neither is part of the character. */
+  function dehook(pts, unit) {                        // drops a short sharp turn at the start of a stroke
+    if (pts.length < 5) return pts;
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), size = Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys);
+    const reach = Math.min(.22 * unit, .12 * size);
+    for (let i = 1, len = 0; i < pts.length - 2; i++) {
+      len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (len > reach) break;
+      const j = Math.min(pts.length - 1, i + 4), ax = pts[i][0] - pts[0][0], ay = pts[i][1] - pts[0][1], bx = pts[j][0] - pts[i][0], by = pts[j][1] - pts[i][1];
+      if ((ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1) < -.2) return pts.slice(i);
+    }
+    return pts;
+  }
+  const smooth = pts => pts.length < 4 ? pts : pts.map((q, i) => i === 0 || i === pts.length - 1 ? q : [(pts[i - 1][0] + 2 * q[0] + pts[i + 1][0]) / 4, (pts[i - 1][1] + 2 * q[1] + pts[i + 1][1]) / 4, q[2]]);
+  /** strokes as featurise() takes them -> the same strokes without hooks or tremble; each keeps its start and end times */
+  function clean(strokes) {
+    const raw = strokes.map(s => s.pts || s);
+    const sizes = raw.map(p => { const xs = p.map(q => q[0]), ys = p.map(q => q[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); }).sort((a, b) => a - b);
+    const unit = Math.max(sizes[sizes.length >> 1] || 0, 4);       // the size of an ordinary character, whatever the zoom
+    return raw.map(p => {
+      const o = smooth(dehook(dehook(p, unit).slice().reverse(), unit).reverse());
+      return o.map((q, i) => [q[0], q[1], i === 0 ? p[0][2] || 0 : i === o.length - 1 ? p[p.length - 1][2] || 0 : q[2] || 0]);
+    });
+  }
+
+  /** Strokes -> token list, greedy on the ink as given (the reference the torch parity test compares). Lines are separated by the '<nl>' token. */
   function recognise(M, strokes, maxLen) {
     if (!strokes.length) return [];
     const {P, T, S} = featurise(strokes);
     return decode(M, encode(M, P, T, Math.min(S, 160)), maxLen);
   }
-  /** Like recognise, but also returns, for every output token, the next most likely tokens at that position: {t: tokens, a: [[{t, p}]]} */
+  const DOUBT = Math.log(.75);
+  /** What the app reads: the ink is cleaned, and when a token of the greedy reading is doubtful two readings are followed and the likelier kept.
+   * Also returns, for every token, the next most likely tokens at that position: {t: tokens, a: [[{t, p}]]} */
   function recogniseAlts(M, strokes, maxLen) {
     if (!strokes.length) return {t: [], a: []};
-    const {P, T, S} = featurise(strokes), a = [];
-    return {t: decode(M, encode(M, P, T, Math.min(S, 160)), maxLen, a), a};
+    const {P, T, S} = featurise(clean(strokes)), E = encode(M, P, T, Math.min(S, 160));
+    let r = search(M, E, 1, maxLen);
+    if (r.worst < DOUBT) r = search(M, E, 2, maxLen);
+    return {t: r.t, a: r.a};
   }
   /** Tokens -> LaTeX text, one string per line. */
   function toLatex(tokens) {
@@ -304,7 +360,7 @@ const SeqCore = (() => {
   function toGlyphs(tokens) {
     let i = 0, fids = 0, owner;                                      // owner: the token whose glyphs are being made (a fraction's bar belongs to \frac)
     const flat = [], peek = () => tokens[i], next = () => tokens[i++];
-    const glyph = (c, ctx, extra) => { const g = Object.assign({c}, extra); if (g.ti === undefined && owner !== undefined) g.si = owner; if (ctx.sup) g.sup = ctx.sup === 2 ? 2 : true; if (ctx.fid) { g.fp = ctx.fp; g.fid = ctx.fid; } flat.push(g); ctx.cnt.n++; return g; };
+    const glyph = (c, ctx, extra) => { const g = Object.assign({c}, extra); if (g.ti === undefined && owner !== undefined) g.si = owner; if (ctx.sup) g.sup = ctx.sup === 2 ? 2 : true; if (ctx.sub) g.sub = true; if (ctx.fid) { g.fp = ctx.fp; g.fid = ctx.fid; } flat.push(g); ctx.cnt.n++; return g; };
     function item(ctx) {
       if (peek() === '{') { next(); run(ctx, '}'); if (peek() === '}') next(); } else if (i < tokens.length) one(ctx, next());
     }
@@ -319,6 +375,10 @@ const SeqCore = (() => {
       if (t === '{') { run(ctx, '}'); if (peek() === '}') next(); }
       else if (t === '}' || t === '<nl>' || t === '\\left' || t === '\\right' || t === '\\quad') { /* structure only */ }
       else if (t === '^') item(Object.assign({}, ctx, {sup: ctx.sup ? 2 : true}));   // sup 2: a power inside an exponent, x^2 in e^(x^2/2)
+      else if (t === '_') item(Object.assign({}, ctx, {sub: true}));                   // under a limit, or the lower bound of an integral
+      else if (t === '\\int') glyph('∫', ctx, {ti});
+      else if (t === '\\to') glyph('→', ctx, {ti});
+      else if (t === '\\infty') glyph('∞', ctx, {ti});
       else if (t === '\\frac') {
         if (ctx.sup || (ctx.fid && ctx.depth >= 3)) {                  // inside an exponent, or nested too deep: inline a/b, bracketed unless both parts are simple
           const simple = at => {                                       // one token, or a {group} without sums, products or fractions (a leading minus is fine)
@@ -425,6 +485,6 @@ const SeqCore = (() => {
   /** the model's fused bracket tokens as the bare pair every consumer expects: \left( -> \left (  ([ ] are read as round brackets) */
   const FUSED = {'\\left(': ['\\left', '('], '\\left[': ['\\left', '('], '\\right)': ['\\right', ')'], '\\right]': ['\\right', ')']};
   const unfuse = tokens => tokens.flatMap(t => FUSED[t] || [t]);
-  return Object.freeze({K, featurise, load, encode, decode, recognise, recogniseAlts, toLatex, toMathTokens, toGlyphs, unfuse, eraseSpan, eraseTokens});
+  return Object.freeze({K, featurise, load, encode, decode, search, clean, recognise, recogniseAlts, toLatex, toMathTokens, toGlyphs, unfuse, eraseSpan, eraseTokens});
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = SeqCore;

@@ -21,4 +21,5 @@ back-to-back arcs `)(`** (never confused with `×`). Exact arithmetic wherever t
    equation, `y'`, `y''` and `dy/dx` notation (`web/ode-core.js`). Every solution is substituted back into the equation and the conditions before it is shown. Refused, never guessed:
    nonlinear, variable-coefficient second order, forcing the bundled CAS cannot integrate (`y' + y = sin x`), conditions on a second line.
 
-Not yet scheduled: handwriting input for `∫`, `d/dx` and `lim` (the calculus API exists; the recogniser cannot read them).
+Handwriting input for `∫`, `d/dx` and `lim` — done (`web/calc-ink.js` finds the signs, the model reads the parts). Still to do: a recogniser trained with these symbols,
+sums `Σ`, improper integrals and infinite limits in the engine, one-sided limits, several variables.

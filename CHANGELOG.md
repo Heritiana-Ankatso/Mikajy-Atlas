@@ -5,15 +5,30 @@ and versions follow `MAJOR.MINOR` (the Android `versionName`).
 
 ## [Unreleased]
 
+## [6.10] - 2026-12-31
+
+Updates 6.9 in place from the app. `versionCode` 26.
+
 ### Added
+- **Calculus by hand.** `∫ … dx` with or without bounds, `lim` with `x→a` written under it, and `d/dx` are read from handwriting and answered.
+  The model has no sign for `∫`, `→` or `∞`, so these are found by shape (`web/calc-ink.js`, two small networks in `web/calc-ink-research.js`,
+  trained on MathWriting) and the model reads each part. Definite integrals are exact when they can be (`1/3`, `ln 2`, `e−1`). Improper
+  integrals and infinite limits are answered too. Measured on MathWriting test ink (never trained on): the integral sign is found in
+  83 of 86 integrals and seen by mistake in 2.7 % of other lines, where the missing `dx` stops it; a whole integral is read exactly in 10 of
+  22, a whole limit in 10 of 37; 1 of 7,399 other lines was read as calculus. Not tried with a finger or on a phone.
 - **SymPy inside the app** (offline, loaded on first need): equations and differential equations the built-in engines refused are
   now solved, checked before they are shown. The APK grows by about 11 MB.
 - Write an expression with `x` and then `=` to get it factorised, expanded or simplified: `x²−5x+6=` gives `(x−3)(x−2)`,
   `(x²−4)/(x−2)=` gives `x+2, x≠2`. The answer is shown only when it has the same value and the same domain.
-- Calculus engine (no handwriting input yet): improper integrals (infinite bounds, endpoint singularities), infinite
+- Calculus engine: improper integrals (infinite bounds, endpoint singularities), infinite
   limits, one-sided limits.
 
 ### Changed
+- **Fewer misreads of finger writing.** Before the recogniser sees a stroke, the small hook a finger makes when it lands or lifts is cut and its
+  tremble is evened out (the ink on screen is not touched). When the reading holds a doubtful symbol, two readings are followed and the likelier one
+  is kept. Measured on 1,000 MathWriting test expressions (stylus ink, never trained on): 52.8 % → 53.4 % read exactly, token error 10.0 % → 9.7 %.
+  On the same ink with simulated finger tremble and hooks: 39.5 % → 44.5 %, token error 14.0 % → 11.7 %. The simulation is our own, so the gain on
+  real finger writing is still to be measured. A reading takes about 1.8 to 2 times as long as before (desktop measurement).
 - The bundled Nerdamer CAS is now 2.1.0. Cubics with three real roots are written exactly (`x³−3x+1=0`).
 
 ## [6.9] - 2026-12-31

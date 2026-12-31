@@ -285,6 +285,93 @@ const Calculator = (() => {
    *  equations (y' + 2y = e^x, y(0) = 1), matrices, modular arithmetic and congruences. `store` is the board's memory (board-core.js).
    *  Returns undefined when the reading is not for these engines (the token engine handles it), null when there is nothing to show, else a response. */
   const FUSED = {'\\left(': ['\\left', '('], '\\left[': ['\\left', '('], '\\right)': ['\\right', ')'], '\\right]': ['\\right', ')']};   // the model's fused bracket tokens
+
+  /* ---------- calculus, as it is read from the ink (calc-ink.js for the signs, the model for the rest) ----------
+   *   \\int [_ {a}] [^ {b}] f d x      \\lim _ {x \\to a} f      \\frac {d} {d x} f      -> a call to calculus.js, or null when not one of these
+   * (braces around f are not needed: the reading is kept in one spelling, without braces that group nothing) */
+  function calculusParts(tokens) {
+    const t = tokens.slice(); while (t.length && t[t.length - 1] === '=') t.pop();
+    let i = 0;
+    const group = () => {                           // the inside of the {...} at i
+      if (t[i] !== '{') return null;
+      for (let k = i, depth = 0; k < t.length; k++) {
+        if (t[k] === '{') depth++; else if (t[k] === '}' && --depth === 0) { const inside = t.slice(i + 1, k); i = k + 1; return inside; }
+      }
+      return null;
+    };
+    const variable = v => typeof v === 'string' && /^[a-df-hj-wyz]$|^x$/.test(v);                      // not e, not i
+    const inX = (f, v) => v === 'x' ? f : f.includes('x') ? null : f.map(u => u === v ? 'x' : u);    // the engines know one variable, x
+    if (t[0] === '\\int') {
+      i = 1; let lo = null, hi = null;
+      if (t[i] === '_') { i++; lo = group(); if (!lo) return null; }
+      if (t[i] === '^') { i++; hi = group(); if (!hi) return null; }
+      const n = t.length; if (n < i + 2 || t[n - 2] !== 'd' || !variable(t[n - 1])) return null;
+      const g = inX(n === i + 2 ? ['1'] : t.slice(i, n - 2), t[n - 1]); return g && {kind: 'integral', f: g, lo, hi, v: t[n - 1]};
+    }
+    if (t[0] === '\\lim') {
+      i = 1; if (t[i++] !== '_') return null;
+      const sub = group(); if (!sub || !variable(sub[0]) || sub[1] !== '\\to' || sub.length < 3) return null;
+      if (i >= t.length) return null;
+      const g = inX(t.slice(i), sub[0]); return g && {kind: 'limit', f: g, at: sub.slice(2), v: sub[0]};
+    }
+    if (t[0] === '\\frac') {
+      i = 1; const top = group(), bottom = top && group();
+      if (!bottom || top.join('') !== 'd' || bottom.length !== 2 || bottom[0] !== 'd' || !variable(bottom[1]) || i >= t.length) return null;
+      const g = inX(t.slice(i), bottom[1]); return g && {kind: 'derivative', f: g, v: bottom[1]};
+    }
+    return null;
+  }
+  /** pieces for a value the CAS returned: an exact fraction stays one, otherwise its closed form; ≈ when the CAS only found a number, or in decimal mode */
+  function calcValue(r, settings) {
+    if (r.text === '∞' || r.text === '-∞') return [textPiece(r.text)];
+    if (/\d\.\d/.test(r.text)) return [textPiece('≈' + niceNumber(r.value))];
+    const m = /^(-?\d{1,15})(?:\/(\d{1,15}))?$/.exec(r.text);
+    if (m) return numberPieces({value: r.value, rational: {n: BigInt(m[1]), d: BigInt(m[2] || 1)}}, settings.fmt || 'dec');
+    if ((settings.fmt || 'dec') === 'dec') return [textPiece('≈' + niceNumber(r.value))];
+    return typeset(r.text);
+  }
+  /** F(hi) − F(lo) worked out by the exact engine from the antiderivative's text, so that ∫₀¹x² is 1/3 and not ≈0.333…; null unless it agrees
+   * with the value the quadrature certified and has an exact form. */
+  function exactDefinite(f, lo, hi, value, settings) {
+    try {
+      const text = Calc.antiderivative(f, settings).text.slice(0, -2);
+      const F = text.match(/\d+(\.\d+)?|sin|cos|tan|ln|log|√|π|e|x|[-+*\/^()·]|./g).map(u => u === '·' ? '*' : u);
+      if (!F.every(u => /^(\d+(\.\d+)?|sin|cos|tan|ln|log|√|π|e|x|[-+*\/^()])$/.test(u))) return null;
+      const at = bound => F.flatMap(u => u === 'x' ? ['(', ...bound, ')'] : [u]);
+      const tokens = ['(', ...at(hi), ')', '-', '(', ...at(lo), ')'], r = Core.evaluate(tokens, {...settings, angle: 'rad'});
+      if (!(Math.abs(r.value - value) <= 1e-9 * (1 + Math.abs(value)))) return null;
+      if (r.rational) return numberPieces(r, settings.fmt || 'dec');
+      const closed = (settings.fmt || 'dec') !== 'dec' && Calc.exactValue(tokens, r.value, settings);
+      return closed ? typeset(closed) : null;
+    } catch (_) { return null; }
+  }
+  const infinite = u => ({'\\infty': 'inf', '+ \\infty': 'inf', '- \\infty': '-inf'})[u.join(' ')];
+  function calculus(c, settings, st) {
+    const math = u => SeqC.toMathTokens(Board.expand(u, st), {});
+    const eq = [textPiece('=')], named = text => c.v === 'x' ? text : text.replace(/\bx\b/g, c.v);   // the answer is in the variable that was written
+    if (c.kind === 'derivative') return asResponse([...eq, ...typeset(named(Calc.derivative(math(c.f), settings).text))], undefined);
+    if (c.kind === 'limit') {
+      const r = Calc.limit(math(c.f), infinite(c.at) || math(c.at), settings);
+      return asResponse([...eq, ...calcValue(r, settings)], Number.isFinite(r.value) ? r.value : undefined);
+    }
+    if (!c.lo && !c.hi) {                                                          // an antiderivative: "…+C"
+      const text = Calc.antiderivative(math(c.f), settings).text;
+      return asResponse([...eq, ...typeset(named(text.slice(0, -2))), textPiece('+C')], undefined);
+    }
+    if (!c.lo || !c.hi) throw Object.assign(new Error('bounds'), {code: 'unsupported'});
+    const value = u => infinite(u) ? (infinite(u) === 'inf' ? Infinity : -Infinity) : Core.evaluate(math(u), {...settings, angle: 'rad'}).value;
+    const bound = u => infinite(u) || math(u);
+    const lo = value(c.lo), hi = value(c.hi);
+    if (lo === hi) return asResponse([...eq, textPiece('0')], 0);
+    const flip = lo > hi;                                                          // ∫ from b to a is minus ∫ from a to b
+    const r = Calc.definite(math(c.f), bound(flip ? c.hi : c.lo), bound(flip ? c.lo : c.hi), settings);
+    const exact = Number.isFinite(lo) && Number.isFinite(hi) && exactDefinite(math(c.f), math(c.lo), math(c.hi), flip ? -r.value : r.value, settings);
+    if (exact) return asResponse([...eq, ...exact], flip ? -r.value : r.value);
+    if (!flip) return asResponse([...eq, ...calcValue(r, settings)], r.value);
+    const text = r.text.startsWith('-') ? r.text.slice(1) : /^[\w./]+$/.test(r.text) ? '-' + r.text : '-(' + r.text + ')';
+    return asResponse([...eq, ...calcValue({text, value: -r.value}, settings)], -r.value);
+  }
+
   function computeLatex(tokens, settings = {}, trailingEquals = false, store) {
     tokens = tokens.flatMap(t => FUSED[t] || [t]);
     const st = store || Board.empty();
@@ -301,6 +388,12 @@ const Calculator = (() => {
     };
     const eq = [...(!trailingEquals && tokens[tokens.length - 1] !== '=' ? [textPiece('=')] : [])];
     try {
+      const sum = calculusParts(tokens);
+      if (sum) {                                                                       // the sign itself asks for the answer, like an inequality's
+        try { return calculus(sum, {...settings, domain: 'real'}, st); }
+        catch (error) { return error && (error.code || error.unsupported) ? asResponse([textPiece('= ' + W('unsupported'))], undefined) : null; }
+      }
+      if (tokens[0] === '\\int' || tokens[0] === '\\lim') return null;
       if (Board.parseStatement(tokens)) return null;                                   // f(x) = ... and X ~ B(...) only declare
       if (tokens.includes('\\arg') || tokens.includes('\\overline')) {                  // conjugate and argument go through the token engine (ℂ mode gives the full answer)
         if (settings.mode === 'demand' && !explicit) return null;
