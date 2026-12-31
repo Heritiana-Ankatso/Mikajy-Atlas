@@ -30,3 +30,6 @@ training/real_data/
 training/real_scans/
 *.jsonl
 tools/collect/mikajy-collect.html
+
+# Downloaded, pinned third-party runtime (scripts/fetch_sympy.py)
+.cache/
